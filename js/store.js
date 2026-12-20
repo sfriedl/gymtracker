@@ -1,0 +1,167 @@
+// Datenhaltung: alles lokal im Browser (IndexedDB), ohne Konto oder Server.
+// Ein einziger Datensatz "state" enthält Übungen, Pläne, Trainings und Körpergewicht.
+
+const DB_NAME = 'gymtracker', STORE = 'kv', KEY = 'state';
+export const SCHEMA = 2;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+let dbPromise = null;
+async function db() { return (dbPromise ??= openDB()); }
+
+export async function loadState() {
+  try {
+    const d = await db();
+    return await new Promise((resolve, reject) => {
+      const r = d.transaction(STORE).objectStore(STORE).get(KEY);
+      r.onsuccess = () => resolve(r.result || null);
+      r.onerror = () => reject(r.error);
+    });
+  } catch (e) {
+    // Fallback, falls IndexedDB nicht verfügbar ist.
+    const raw = localStorage.getItem('gymtracker-state');
+    return raw ? JSON.parse(raw) : null;
+  }
+}
+
+let saveTimer = null, pending = null;
+export function saveState(state) {
+  pending = state;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 150);
+}
+export async function flush() {
+  if (!pending) return;
+  const s = pending; pending = null;
+  try {
+    const d = await db();
+    await new Promise((resolve, reject) => {
+      const tx = d.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(s, KEY);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {
+    try { localStorage.setItem('gymtracker-state', JSON.stringify(s)); } catch {}
+  }
+}
+addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+
+/// Bittet den Browser, die Daten nicht automatisch zu löschen.
+export async function requestPersistence() {
+  try { if (navigator.storage?.persist) return await navigator.storage.persist(); } catch {}
+  return false;
+}
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export function emptyState() {
+  return { schema: SCHEMA, exercises: [], plans: [], sessions: [], bodyWeights: [], knownLibraryKeys: [] };
+}
+
+/// Einseitige Übungen (pro Seite, links und rechts). Von Sabrina per Liste festgelegt.
+export const UNILATERAL_KEYS = ['abductorcable', 'bandabduction', 'adductorcable', 'clamshell', 'singlelegstand', 'hiphike', 'hipflexorcuff',
+  'copenhagen', 'splitsquat', 'curtsylunge', 'pistolbalance', 'sidelunge', 'stepdown', 'singlecalf', 'singlebridge', 'singlehipthrust',
+  'dumbbellrow', 'birddog', 'sideplank', 'sideplankdip', 'sideplankrotation', 'externalrotation'];
+/// Eigene Übungen ohne Schlüssel, die einseitig sind (nach Name).
+export const UNILATERAL_NAMES = ['Knee to Wall', 'Soleus Slouch'];
+
+/// Die Art „Gym“ heißt jetzt „Allgemein“; Bauch-Übungen daraus gehören zu „Rumpf“.
+const CATEGORY_OVERRIDES = { singlehipthrust: 'Hüft-Stabi' }; // von Sabrina gewünscht
+const mapCategory = (c, group, key) => (c === 'Gym' || !c ? (CATEGORY_OVERRIDES[key] || (group === 'Bauch' ? 'Rumpf' : 'Allgemein')) : c);
+
+function exerciseFromTemplate(t) {
+  return {
+    id: uid(), name: t.name, muscleGroup: t.group, category: mapCategory(t.category, t.group, t.key), symbolName: t.symbol, isUnilateral: UNILATERAL_KEYS.includes(t.key),
+    image: null, notes: '', isTimed: t.isTimed, usesMinutes: t.usesMinutes, usesWeight: t.usesWeight,
+    guideKey: t.key, createdAt: Date.now(),
+  };
+}
+
+/// Erster Start: eingebaute Übungen und Pläne anlegen. Später: neue eingebaute Übungen nachtragen,
+/// ohne vom Nutzer gelöschte zurückzuholen.
+export function seedOrUpdate(state, lib) {
+  const allKeys = lib.exercises.map((t) => t.key);
+  if (!state.seeded) {
+    const byKey = {};
+    for (const t of lib.exercises) {
+      const e = exerciseFromTemplate(t);
+      state.exercises.push(e);
+      byKey[t.key] = e;
+    }
+    for (const p of lib.plans) state.plans.push(makePlan(p, byKey, lib));
+    state.seeded = true;
+  } else {
+    const known = new Set(state.knownLibraryKeys?.length ? state.knownLibraryKeys : lib.firstVersionKeys);
+    const existing = new Set(state.exercises.map((e) => e.guideKey));
+    for (const t of lib.exercises) {
+      if (!known.has(t.key) && !existing.has(t.key)) state.exercises.push(exerciseFromTemplate(t));
+    }
+  }
+  state.knownLibraryKeys = allKeys;
+  migrate(state);
+}
+
+/// Ältere Daten umstellen: Werte pro Satz, keine Art „Gym“, einseitige Übungen.
+export function migrate(state) {
+  for (const s of state.sessions) {
+    for (const e of s.entries) {
+      if (!e.sets) {
+        const done = e.setsDone || [];
+        e.sets = done.map((d) => ({ done: !!d, reps: e.reps, weight: e.weight, duration: e.duration }));
+        if (!e.sets.length) e.sets = [{ done: false, reps: e.reps, weight: e.weight, duration: e.duration }];
+        delete e.setsDone;
+      }
+      e.isUnilateral ??= false;
+    }
+  }
+  for (const e of state.exercises) {
+    e.category = mapCategory(e.category, e.muscleGroup, e.guideKey);
+    e.isUnilateral ??= false;
+  }
+  if (!state.unilateralV1) {
+    for (const e of state.exercises)
+      if (UNILATERAL_KEYS.includes(e.guideKey) || UNILATERAL_NAMES.includes(e.name)) e.isUnilateral = true;
+    state.unilateralV1 = true;
+  }
+  state.schema = SCHEMA;
+}
+
+function makePlan(p, byKey, lib) {
+  const plan = { id: uid(), name: p.name, createdAt: Date.now(), weeklyTarget: 0, items: [] };
+  p.keys.forEach((key, index) => {
+    const e = byKey[key], t = lib.exercises.find((x) => x.key === key);
+    if (!e || !t) return;
+    plan.items.push({ id: uid(), order: index, weight: 0, sets: p.sets ?? t.sets, reps: t.reps, duration: t.duration, exerciseId: e.id });
+  });
+  return plan;
+}
+
+/// Prüft eine Sicherungsdatei grob, bevor sie die aktuellen Daten ersetzt.
+export function validateBackup(obj) {
+  if (!obj || typeof obj !== 'object') return 'Die Datei ist keine GymTracker-Sicherung.';
+  const data = obj.app === 'GymTracker' ? obj.data : obj;
+  if (!Array.isArray(data?.exercises) || !Array.isArray(data?.plans) || !Array.isArray(data?.sessions))
+    return 'Die Datei ist keine GymTracker-Sicherung.';
+  return null;
+}
+
+export function backupPayload(state) {
+  return { app: 'GymTracker', exportedAt: new Date().toISOString(), data: state };
+}
+
+export function normalizeImported(obj) {
+  const data = obj.app === 'GymTracker' ? obj.data : obj;
+  const s = Object.assign(emptyState(), data);
+  s.bodyWeights ||= [];
+  s.seeded = true;
+  return s;
+}

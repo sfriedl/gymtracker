@@ -339,3 +339,7 @@ textarea.field { resize: vertical; min-height: 64px; }
 .leg.pick button.on { font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .setrow.cardio { grid-template-columns: minmax(0, 1fr) 54px; }
 .setrow.cardio .sl { display: none; }
+.kgin.min input { width: 56px; }
+.mini .kgin.min span { min-width: 0; font-weight: 400; }
+.setrow.cardio .mini { justify-content: flex-start; gap: 10px; }
+.setrow.cardio .mini .sb { width: 36px; height: 36px; }

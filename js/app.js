@@ -380,7 +380,8 @@ function viewPlanItem(v) {
     + (e.usesWeight ? group('Gewicht', `<div class="row center">${weightStepper(it.weight, 'item-weight', d, 'item-weight')}</div>`) : '')
     + group(isCardio(e) ? 'Dauer' : e.isTimed ? (e.usesMinutes ? 'Sätze & Dauer' : 'Sätze & Haltedauer') : 'Sätze & Wiederholungen',
       (isCardio(e) ? '' : `<div class="row"><span class="grow">Sätze</span>${stepper({ value: it.sets, label: 'Sätze', a: 'item-step', data: d + ' data-k="sets"', min: 1, max: 20 })}</div>`) + amount)
-    + (e.id ? group('', `<button class="row" data-a="open-exercise" data-id="${e.id}"><span class="grow">Ausführung & Fortschritt</span><span class="chev">${icon('chevron-right')}</span></button>`) : '');
+    + (e.id ? group('', `<button class="row" data-a="open-exercise" data-id="${e.id}"><span class="grow">Ausführung & Fortschritt</span><span class="chev">${icon('chevron-right')}</span></button>`) : '')
+    + group('', `<button class="row danger" data-a="item-remove" ${d}>${icon('trash-2')} Aus dem Plan löschen</button>`, 'Die Übung selbst und alte Trainings bleiben erhalten.');
 }
 
 // ---------------------------------------------------------------- Reiter: Übungen
@@ -1370,10 +1371,11 @@ const ACTIONS = {
     actionSheet(p.name, '', acts);
   },
   'item-remove': (el) => {
-    const p = plan(top().id), items = sortedItems(p), i = items.findIndex((x) => x.id === el.dataset.id);
+    const p = plan(el.dataset.plan || top().id), items = sortedItems(p), i = items.findIndex((x) => x.id === el.dataset.id);
     if (i < 0) return;
     const [gone] = items.splice(i, 1);
-    setItems(p, items); render();
+    setItems(p, items);
+    if (top().v === 'planItem') pop(); else render();
     toast(`${ex(gone.exerciseId)?.name || 'Übung'} entfernt`, () => {
       // Nur zurückholen, wenn es Plan und Übung noch gibt.
       if (!S.plans.includes(p) || !ex(gone.exerciseId)) return;

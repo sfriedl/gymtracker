@@ -158,7 +158,37 @@ export function migrate(state) {
     }
     state.symbolsV1 = true;
   }
+  syncCardio(state);
   state.schema = SCHEMA;
+}
+
+/// Cardio wird nur in Minuten erfasst, ohne Sätze. Gespeicherte Trainings bleiben unverändert (nur markiert),
+/// laufende Trainings bekommen eine einzige Zeile. Darf beliebig oft laufen.
+export function syncCardio(state) {
+  const cardio = new Set();
+  const minutes = (sec) => (sec >= 60 ? sec : 1200);
+  for (const e of state.exercises) {
+    if (e.category !== 'Cardio') continue;
+    cardio.add(e.id);
+    Object.assign(e, { isTimed: true, usesMinutes: true, usesWeight: false, isUnilateral: false });
+  }
+  for (const p of state.plans) for (const it of p.items) if (cardio.has(it.exerciseId)) it.duration = minutes(it.duration);
+  for (const s of state.sessions) {
+    for (const en of s.entries) {
+      const is = cardio.has(en.exerciseId);
+      if (is && !s.isFinished) {
+        Object.assign(en, { isTimed: true, usesMinutes: true, usesWeight: false, isUnilateral: false });
+        if (en.sets.length !== 1 || en.sets[0].side || en.sets[0].duration < 60) {
+          const done = en.sets.filter((x) => x.done);
+          const sec = done.length ? done.reduce((a, x) => a + x.duration, 0) : en.sets[0]?.duration ?? en.duration;
+          en.sets = [{ done: done.length > 0, reps: en.reps, weight: 0, duration: minutes(sec) }];
+        }
+      }
+      // Gelöschte Übungen behalten ihre Markierung; ohne Markierung zählen Minuten-Übungen als Cardio.
+      if (en.exerciseId) en.isCardio = is && !!en.isTimed;
+      else en.isCardio ??= !!(en.isTimed && en.usesMinutes && !en.isUnilateral);
+    }
+  }
 }
 
 function makePlan(p, byKey, lib) {

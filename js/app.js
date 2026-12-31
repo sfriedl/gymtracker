@@ -1514,6 +1514,10 @@ app.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-a]');
   if (!el || el.disabled) return;
   const fn = ACTIONS[el.dataset.a];
+  // Auf dem iPhone bleibt ein Zahlenfeld beim Tippen auf einen Knopf aktiv und meldet seine Eingabe nicht.
+  // Deshalb hier zuerst übernehmen, sonst geht sie beim Neuzeichnen verloren.
+  const typing = document.activeElement;
+  if (typing !== ev.target && typing?.matches(WEIGHT_FIELDS)) typing.blur();
   if (fn) { ev.preventDefault(); fn(el, ev); }
 });
 app.addEventListener('submit', (ev) => {
@@ -1525,7 +1529,12 @@ app.addEventListener('submit', (ev) => {
 });
 app.addEventListener('input', (ev) => {
   const el = ev.target, f = el.dataset.f;
-  if (f === 'search') {
+  if (f === 'set-min' || f === 'item-min') {
+    // Minuten schon beim Tippen speichern, nicht erst beim Verlassen des Feldes.
+    const n = Math.round(parseNum(el.value));
+    const target = f === 'set-min' ? findEntry(el.dataset.id)?.sets[+el.dataset.i] : plan(el.dataset.plan)?.items.find((i) => i.id === el.dataset.id);
+    if (target && n >= 1) { target.duration = Math.min(240, n) * 60; save(); }
+  } else if (f === 'search') {
     ui.search = el.value;
     const list = filterExercises(ui.search);
     document.getElementById('exlist').innerHTML = list.length ? groupedByMuscle(list).map((g) => group(esc(g.name), g.items.map((e) => exerciseRow(e)).join(''))).join('') : empty('search', 'Keine Ergebnisse', `Keine Übung passt zu „${ui.search}“.`);

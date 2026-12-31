@@ -16,6 +16,7 @@ Alle Daten bleiben **nur auf dem Gerät** (IndexedDB) – kein Konto, kein Serve
 - `tools/DumpAnimations.swift` – exportiert `library.json` aus dem Swift-Code:
   `swiftc -o /tmp/dump GymTracker/Views/FigureAnimation.swift GymTracker/ExerciseLibrary*.swift WebApp/tools/main.swift && /tmp/dump WebApp/data/library.json`
   (DumpAnimations.swift dafür als `main.swift` kopieren).
+  Danach bei `hiphike` und `inclinecrunch` wieder `usesWeight: true` setzen: Das Gewicht gibt es nur in der WebApp.
 
 ## Lokal testen
 

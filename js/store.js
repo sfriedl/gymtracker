@@ -74,6 +74,9 @@ export const UNILATERAL_KEYS = ['abductorcable', 'bandabduction', 'adductorcable
 /// Eigene Übungen ohne Schlüssel, die einseitig sind (nach Name).
 export const UNILATERAL_NAMES = ['Knee to Wall', 'Soleus Slouch'];
 
+/// Eingebaute Übungen, die seit Dezember 2026 mit Gewicht erfasst werden.
+const WEIGHT_ADDED_KEYS = ['inclinecrunch', 'hiphike'];
+
 /// Die Art „Gym“ heißt jetzt „Allgemein“; Bauch-Übungen daraus gehören zu „Rumpf“.
 const CATEGORY_OVERRIDES = { singlehipthrust: 'Hüft-Stabi' }; // von Sabrina gewünscht
 const mapCategory = (c, group, key) => (c === 'Gym' || !c ? (CATEGORY_OVERRIDES[key] || (group === 'Bauch' ? 'Rumpf' : 'Allgemein')) : c);
@@ -131,6 +134,13 @@ export function migrate(state) {
     for (const e of state.exercises)
       if (UNILATERAL_KEYS.includes(e.guideKey) || UNILATERAL_NAMES.includes(e.name)) e.isUnilateral = true;
     state.unilateralV1 = true;
+  }
+  // Einmalig: Übungen, die nachträglich ein Gewicht bekommen haben (auch in gerade laufenden Trainings).
+  if (!state.weightV1) {
+    const ids = new Set();
+    for (const e of state.exercises) if (WEIGHT_ADDED_KEYS.includes(e.guideKey)) { e.usesWeight = true; ids.add(e.id); }
+    for (const s of state.sessions) if (!s.isFinished) for (const en of s.entries) if (ids.has(en.exerciseId)) en.usesWeight = true;
+    state.weightV1 = true;
   }
   state.schema = SCHEMA;
 }

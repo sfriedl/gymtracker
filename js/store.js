@@ -1,6 +1,7 @@
 // Datenhaltung: alles lokal im Browser (IndexedDB), ohne Konto oder Server.
 // Ein einziger Datensatz "state" enthält Übungen, Pläne, Trainings und Körpergewicht.
 
+// Bleibt 'gymtracker', auch wenn die App jetzt Muskelkater heißt: sonst wären alle gespeicherten Daten weg.
 const DB_NAME = 'gymtracker', STORE = 'kv', KEY = 'state';
 export const SCHEMA = 2;
 
@@ -226,13 +227,14 @@ function makePlan(p, byKey, lib) {
 
 /// Prüft eine Sicherungsdatei grob, bevor sie die aktuellen Daten ersetzt.
 export function validateBackup(obj) {
-  if (!obj || typeof obj !== 'object') return 'Die Datei ist keine GymTracker-Sicherung.';
+  if (!obj || typeof obj !== 'object') return 'Die Datei ist keine Muskelkater-Sicherung.';
   const data = obj.app === 'GymTracker' ? obj.data : obj;
   if (!Array.isArray(data?.exercises) || !Array.isArray(data?.plans) || !Array.isArray(data?.sessions))
-    return 'Die Datei ist keine GymTracker-Sicherung.';
+    return 'Die Datei ist keine Muskelkater-Sicherung.';
   return null;
 }
 
+// app bleibt 'GymTracker', damit alte und neue Sicherungen in jeder Version ladbar sind.
 export function backupPayload(state) {
   return { app: 'GymTracker', exportedAt: new Date().toISOString(), data: state };
 }

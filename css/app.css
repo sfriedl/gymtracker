@@ -23,6 +23,8 @@
   }
 }
 * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+/* Kein Doppeltipp-Zoom bei schnellem Tippen; Zoomen mit zwei Fingern geht weiter. */
+html, body, body * { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg); color: var(--ink);
@@ -30,6 +32,7 @@ body {
   overflow-x: hidden; -webkit-text-size-adjust: 100%; overscroll-behavior-y: none;
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+/* iOS zoomt beim Antippen in Felder mit Schrift unter 16px: nie kleiner machen. */
 input, select, textarea { font: inherit; color: inherit; font-size: 17px; }
 .ic { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; }
 .num { font-variant-numeric: tabular-nums; }
@@ -268,7 +271,7 @@ textarea.field { resize: vertical; min-height: 64px; }
 .side .mini span { font-size: 15px; }
 .kgin { display: flex; align-items: center; justify-content: center; gap: 4px; }
 .kgin input { width: 62px; border: 0; border-radius: 8px; background: var(--fill); padding: 7px 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 16px; }
-.side .kgin input { padding: 5px 4px; font-size: 15px; }
+.side .kgin input { padding: 5px 2px; }
 .addset { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 10px; border: 1.5px dashed var(--sep); color: var(--sec); font-size: 15px; font-weight: 500; }
 @media (max-width: 380px) { .setrow { grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 4px; } .set { width: 48px; height: 48px; } }
 .setrow.nw { grid-template-columns: 44px minmax(0, 1fr) 54px; }

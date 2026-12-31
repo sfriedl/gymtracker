@@ -76,7 +76,7 @@ export const UNILATERAL_NAMES = ['Knee to Wall', 'Soleus Slouch'];
 
 /// Eingebaute Übungen, die seit Dezember 2026 mit Gewicht erfasst werden.
 const WEIGHT_ADDED_KEYS = ['inclinecrunch', 'hiphike'];
-const OWN_SYMBOLS = { 'knee to wall': 'fig.kneetowall', 'soleus slouch': 'fig.soleusslouch' };
+const OWN_SYMBOLS = { 'knee to wall': 'fig.kneetowall', 'soleus slouch': 'fig.soleusslouch', 'weighted passes': 'fig.weightedpasses' };
 
 /// Die Art „Gym“ heißt jetzt „Allgemein“; Bauch-Übungen daraus gehören zu „Rumpf“.
 const CATEGORY_OVERRIDES = { singlehipthrust: 'Hüft-Stabi' }; // von Sabrina gewünscht

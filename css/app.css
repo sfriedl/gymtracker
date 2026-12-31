@@ -280,3 +280,22 @@ textarea.field { resize: vertical; min-height: 64px; }
 .wswitch button.on { border-color: var(--accent); }
 .wswitch b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wswitch span { font-size: 13px; color: var(--sec); }
+
+/* Statistik: Trainings nach Woche und Monat */
+.tnav { padding: 6px 8px; text-align: center; }
+.day { align-items: flex-start; }
+.dd { width: 34px; flex: none; text-align: center; font-size: 12px; color: var(--sec); line-height: 1.2; }
+.dd b { display: block; font-size: 18px; font-weight: 600; color: var(--ink); }
+.day.today .dd, .day.today .dd b { color: var(--accent-ink); }
+.day > .grow > .sec { line-height: 34px; }
+.dayw { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 44px; }
+.dayw + .dayw { margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--sep); }
+.dayw b { font-weight: 600; }
+.dayw:active { opacity: .6; }
+.wk { width: 124px; flex: none; font-size: 15px; white-space: nowrap; }
+.wbar { flex: 1; height: 10px; border-radius: 5px; background: var(--fill); overflow: hidden; }
+.wbar i { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
+.wn { width: 20px; text-align: right; }
+.daychart { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.daychart .chart text { font-size: 12px; }
+.daychart .chart .val { fill: var(--ink); font-weight: 600; }

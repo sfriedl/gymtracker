@@ -67,7 +67,9 @@ const dTime = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short',
 const dFull = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const dDM = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' });
 const dDMnum = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'numeric' });
-const dMonth = new Intl.DateTimeFormat('de-DE', { month: 'narrow' });
+const dMonthYear = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' });
+const dWeekday = new Intl.DateTimeFormat('de-DE', { weekday: 'short' });
+const dHM = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
 const rtf = new Intl.RelativeTimeFormat('de-DE', { numeric: 'auto' });
 function relative(t) {
   const days = coach.daysBetween(t, Date.now());
@@ -150,6 +152,7 @@ const ui = {
   search: '',
   editPlan: false,
   detailTab: 'guide', metric: 'main', weightRange: '3M',
+  trainMode: 'week', trainWeek: null, trainMonth: null, // Statistik: gewählte Woche/Monat (null = aktuell)
 };
 const top = () => ui.stacks[ui.tab][ui.stacks[ui.tab].length - 1];
 function push(view) { ui.stacks[ui.tab].push(view); ui.editPlan = false; ui.detailTab = 'guide'; ui.metric = 'main'; render(true); }
@@ -236,20 +239,18 @@ function lineChart(points, { height = 220, unit = '', area = false, dots = true,
   const dotEls = dots ? pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="#ff9500"/>`).join('') : '';
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf ${esc(unit)}">${grid}${areaPath}<path d="${path}" fill="none" stroke="#ff9500" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dotEls}${unit ? `<text x="4" y="10">${esc(unit)}</text>` : ''}</svg>`;
 }
-function barChart(data, labelFn, showEvery = 1) {
-  const W = 360, H = 170, L = 24, R = 4, T = 16, B = 20;
-  const maxC = Math.max(4, ...data.map((d) => d.count)), top = maxC + 1;
-  const bw = (W - L - R) / data.length;
-  const Y = (v) => T + (1 - v / top) * (H - T - B);
-  let s = '';
-  const stepY = maxC > 10 ? 5 : 2;
-  for (let v = 0; v <= top; v += stepY) s += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
-  data.forEach((d, i) => {
-    const x = L + i * bw + bw * 0.18, w = bw * 0.64, y = Y(d.count);
-    if (d.count > 0) s += `<rect x="${x}" y="${y}" width="${w}" height="${Y(0) - y}" rx="4" fill="url(#bg)"/><text x="${x + w / 2}" y="${y - 3}" text-anchor="middle" font-weight="600">${d.count}</text>`;
-    if (i % showEvery === 0) s += `<text x="${x + w / 2}" y="${H - 5}" text-anchor="middle">${labelFn(d.start)}</text>`;
-  });
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Trainings"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffaa33"/><stop offset="1" stop-color="#ff9500"/></linearGradient></defs>${s}</svg>`;
+/// Fortschritt einer Übung: jedes Training hat eine eigene Spalte mit Wert und Datum. Bei vielen Trainings seitlich wischbar.
+function dayChart(points, unit) {
+  const SLOT = 48, W = Math.max(326, points.length * SLOT), H = 200, T = 34, B = 40, slot = W / points.length;
+  const ys = points.map((p) => p.y), y0 = Math.min(...ys), span = Math.max(...ys) - y0;
+  const X = (i) => (i + 0.5) * slot, Y = (y) => (span ? T + (1 - (y - y0) / span) * (H - T - B - 10) : (T + H - B) / 2);
+  const year = (i) => new Date(points[i].x).getFullYear();
+  const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join(' ');
+  const cols = points.map((p, i) => `<line class="grid" x1="${X(i)}" x2="${X(i)}" y1="${Y(p.y)}" y2="${H - B}"/>`).join('');
+  const marks = points.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.y)}" r="4" fill="#ff9500"/><text class="val" x="${X(i)}" y="${Y(p.y) - 10}" text-anchor="middle">${nf1.format(p.y)}</text>`
+    + `<text x="${X(i)}" y="${H - B + 16}" text-anchor="middle">${dDMnum.format(p.x)}</text>${i === 0 || year(i) !== year(i - 1) ? `<text x="${X(i)}" y="${H - B + 31}" text-anchor="middle">${year(i)}</text>` : ''}`).join('');
+  const label = `Verlauf in ${unit}: ` + points.map((p) => `${dShort.format(p.x)} ${nf1.format(p.y)}`).join(', ');
+  return `<div class="small sec">${esc(unit)}</div><div class="daychart" data-scroll-end tabindex="0"><svg class="chart" viewBox="0 0 ${W} ${H}" style="${W > 326 ? `width:${W}px` : ''}" role="img" aria-label="${esc(label)}"><line class="grid" x1="0" x2="${W}" y1="${H - B}" y2="${H - B}"/>${cols}<path d="${path}" fill="none" stroke="#ff9500" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${marks}</svg></div>`;
 }
 function sparkline(values) {
   if (values.length < 2) return '';
@@ -380,8 +381,8 @@ function viewExercise(v, inSheet = false) {
       const volume = ui.metric === 'volume';
       const val = (p) => (volume ? p.volume : mainValue(e, p));
       body += group('Fortschritt', (e.usesWeight && !e.isTimed ? `<div class="row">${seg([['main', 'Gewicht'], ['volume', 'Volumen']], ui.metric, 'metric')}</div>` : '')
-        + `<div class="row">${lineChart(pts.map((p) => ({ x: p.date, y: val(p) })), { height: 240, unit: volume ? 'kg × Wdh.' : unit })}</div>`,
-        volume ? 'Volumen = Summe aus Gewicht × Wiederholungen aller erledigten Sätze.' : `${lname} im besten Satz pro Training.`);
+        + `<div class="row"><div class="grow">${dayChart(pts.map((p) => ({ x: p.date, y: val(p) })), volume ? 'kg × Wdh.' : unit)}</div></div>`,
+        (volume ? 'Volumen = Summe aus Gewicht × Wiederholungen aller erledigten Sätze.' : `${lname} im besten Satz pro Training.`) + (pts.length > 6 ? ' Wische im Diagramm nach rechts für ältere Trainings.' : ''));
       body += group('Verlauf', [...pts].reverse().map((p) => `<div class="row"><span class="grow">${dShort.format(p.date)}<div class="sub">${p.sets} ${plural(p.sets, 'Satz', 'Sätze')}: ${esc(p.en.sets.filter((x) => x.done).map((x) => shortSet(p.en, x)).join(' · '))}</div></span><span class="sec num" title="Bester Satz">${esc(setText(p.en, p.en.best))}</span></div>`).join(''),
         'Rechts steht jeweils der beste Satz.');
     }
@@ -472,6 +473,46 @@ function bodyWeightSection() {
   inner += `<button class="row link" data-a="add-weight">${icon('circle-plus')} Gewicht eintragen</button>`;
   return group('Körpergewicht', inner);
 }
+const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); };
+const startOfMonth = (t, n = 0) => { const d = new Date(startOfDay(t)); d.setDate(1); d.setMonth(d.getMonth() + n); return d.getTime(); };
+/// „7. – 13. Dez.“, über den Monatswechsel „28. Dez. – 3. Jan.“
+const weekRange = (w) => { const e = addDays(w, 6); return `${new Date(w).getMonth() === new Date(e).getMonth() ? new Date(w).getDate() + '.' : dDM.format(w)} – ${dDM.format(e)}`; };
+/// Kalenderwoche nach ISO: Die Woche gehört zu dem Jahr, in dem ihr Donnerstag liegt.
+function weekNumber(w) {
+  const thu = addDays(w, 3);
+  return 1 + Math.round(coach.daysBetween(startOfWeek(new Date(new Date(thu).getFullYear(), 0, 4).getTime()), w) / 7);
+}
+/// Woche: an welchem Tag welches Training. Monat: wie viele Trainings in jeder Woche.
+function trainingsSection(fin) {
+  const isWeek = ui.trainMode === 'week', now = Date.now();
+  const first = fin.length ? fin[fin.length - 1].startDate : now;
+  const between = (a, b) => fin.filter((s) => s.startDate >= a && s.startDate < b).reverse();
+  let start, isFirst, isLast, title, sub, rows;
+  if (isWeek) {
+    const thisWeek = startOfWeek(now);
+    start = ui.trainWeek ?? thisWeek; isFirst = start <= startOfWeek(first); isLast = start >= thisWeek;
+    title = isLast ? 'Diese Woche' : start === coach.addWeeks(thisWeek, -1) ? 'Letzte Woche' : `KW ${weekNumber(start)}`;
+    sub = weekRange(start);
+    rows = Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((day) => {
+      const list = between(day, addDays(day, 1));
+      const names = (s) => sortedEntries(s).filter((e) => completedSets(e) > 0).map((e) => e.exerciseName).join(', ');
+      return `<div class="row day${day === startOfDay(now) ? ' today' : ''}"><div class="dd"><span>${dWeekday.format(day)}</span><b class="num">${new Date(day).getDate()}</b></div><div class="grow">${list.length
+        ? list.map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><span class="grow"><b>${esc(s.planName)}</b><div class="sub">${dHM.format(s.startDate)} Uhr · ${durationString((s.endDate || s.startDate) - s.startDate)}</div>${names(s) ? `<div class="sub ex">${esc(names(s))}</div>` : ''}</span><span class="chev">${icon('chevron-right')}</span></button>`).join('')
+        : `<span class="sec" aria-label="Kein Training">–</span>`}</div></div>`;
+    }).join('');
+  } else {
+    start = ui.trainMonth ?? startOfMonth(now); isFirst = start <= startOfMonth(first); isLast = start >= startOfMonth(now);
+    title = dMonthYear.format(start); sub = 'Trainings pro Woche';
+    const end = startOfMonth(start, 1), weeks = [];
+    for (let w = startOfWeek(start); w < end && w <= now; w = coach.addWeeks(w, 1)) weeks.push({ w, n: between(w, coach.addWeeks(w, 1)).length });
+    const max = Math.max(4, ...weeks.map((x) => x.n));
+    rows = weeks.map(({ w, n }) => `<button class="row" data-a="train-week" data-w="${w}" aria-label="${weekRange(w)}: ${n} ${plural(n, 'Training', 'Trainings')}"><span class="wk num">${weekRange(w)}</span><span class="wbar"><i style="width:${(n / max) * 100}%"></i></span><b class="num wn${n ? '' : ' sec'}">${n}</b><span class="chev">${icon('chevron-right')}</span></button>`).join('');
+  }
+  const nav = (d, name, label, off) => `<button class="tb" data-a="train-nav" data-d="${d}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(name)}</button>`;
+  return group('Trainings', `<div class="row">${seg([['week', 'Woche'], ['month', 'Monat']], ui.trainMode, 'train-mode')}</div>`
+    + `<div class="row tnav">${nav(-1, 'chevron-left', isWeek ? 'Vorherige Woche' : 'Vorheriger Monat', isFirst)}<div class="grow" aria-live="polite"><b>${title}</b><div class="sub num">${sub}</div></div>${nav(1, 'chevron-right', isWeek ? 'Nächste Woche' : 'Nächster Monat', isLast)}</div>` + rows,
+    isWeek ? '' : 'Tippe auf eine Woche, um zu sehen, wann du was trainiert hast.');
+}
 function viewStats() {
   const fin = finishedSessions().sort((a, b) => b.startDate - a.startDate);
   const weekly = periodCounts('week', 12), monthly = periodCounts('month', 12);
@@ -485,8 +526,7 @@ function viewStats() {
       <div class="tile"><div class="k">${icon('trending-up')} Ø pro Woche</div><div class="v num accent">${nf1f.format(avg)}</div></div>
       <div class="tile"><div class="k">${icon('trophy')} Gesamt</div><div class="v num green">${fin.length}</div></div></div>`
     + bodyWeightSection()
-    + group('Trainings pro Woche', `<div class="row">${barChart(weekly, (t) => dDMnum.format(t), 2)}</div>`)
-    + group('Trainings pro Monat', `<div class="row">${barChart(monthly, (t) => dMonth.format(t))}</div>`)
+    + trainingsSection(fin)
     + group('Fortschritt pro Übung', trained.length ? trained.map((e) => {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;
@@ -727,6 +767,8 @@ function render(resetScroll = false) {
     const el = document.querySelector(`[data-f="${focusedF}"]`);
     if (el) { el.focus(); try { el.setSelectionRange(selStart, selStart); } catch {} }
   }
+  // Fortschritts-Diagramm: das neueste Training zuerst zeigen.
+  document.querySelectorAll('[data-scroll-end]').forEach((el) => { el.scrollLeft = el.scrollWidth; });
   startAnimations();
 }
 addEventListener('scroll', () => { scrollPos[ui.tab + ':' + ui.stacks[ui.tab].length] = window.scrollY; }, { passive: true });
@@ -1101,6 +1143,15 @@ const ACTIONS = {
   rules: () => openSheet({ type: 'rules' }),
   'goal-step': (el) => { const p = plan(el.dataset.id); p.weeklyTarget = Math.min(7, Math.max(0, p.weeklyTarget + Number(el.dataset.d))); save(); render(); },
   'weight-range': (el) => { ui.weightRange = el.dataset.v; render(); },
+  'train-mode': (el) => { ui.trainMode = el.dataset.v; render(); },
+  'train-nav': (el) => {
+    const d = Number(el.dataset.d), now = Date.now();
+    // Wieder bei „jetzt“ angekommen: null, damit die Ansicht mit dem Datum mitläuft.
+    if (ui.trainMode === 'week') { const w = coach.addWeeks(ui.trainWeek ?? startOfWeek(now), d); ui.trainWeek = w >= startOfWeek(now) ? null : w; }
+    else { const m = startOfMonth(ui.trainMonth ?? now, d); ui.trainMonth = m >= startOfMonth(now) ? null : m; }
+    render();
+  },
+  'train-week': (el) => { const w = Number(el.dataset.w); ui.trainWeek = w >= startOfWeek(Date.now()) ? null : w; ui.trainMode = 'week'; render(); },
   'open-weights': () => push({ v: 'weights' }),
   'add-weight': () => { const last = [...S.bodyWeights].sort((a, b) => b.date - a.date)[0]; openSheet({ type: 'weight', date: isoDay(Date.now()), weight: last?.weight ?? 70 }); },
   'bw-step': (el) => { const sh = topSheet(); sh.weight = Math.max(0, Math.round((sh.weight + Number(el.dataset.d) * 0.1) * 10) / 10); render(); },

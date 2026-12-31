@@ -70,7 +70,7 @@ export function emptyState() {
 /// Einseitige Übungen (pro Seite, links und rechts). Von Sabrina per Liste festgelegt.
 export const UNILATERAL_KEYS = ['abductorcable', 'bandabduction', 'adductorcable', 'clamshell', 'singlelegstand', 'hiphike', 'hipflexorcuff',
   'copenhagen', 'splitsquat', 'curtsylunge', 'pistolbalance', 'sidelunge', 'stepdown', 'singlecalf', 'singlebridge', 'singlehipthrust',
-  'dumbbellrow', 'birddog', 'sideplank', 'sideplankdip', 'sideplankrotation', 'externalrotation'];
+  'dumbbellrow', 'birddog', 'sideplank', 'sideplankdip', 'sideplankrotation', 'externalrotation', 'footarchband'];
 /// Eigene Übungen ohne Schlüssel, die einseitig sind (nach Name).
 export const UNILATERAL_NAMES = ['Knee to Wall', 'Soleus Slouch'];
 
@@ -89,6 +89,9 @@ function exerciseFromTemplate(t) {
   };
 }
 
+/// Neue eingebaute Übungen, die beim Nachtragen auch ans Ende eines vorhandenen Plans kommen.
+const PLAN_ADDITIONS = { toeraise: 'Physio Fuß', footarchband: 'Physio Fuß' };
+
 /// Erster Start: eingebaute Übungen und Pläne anlegen. Später: neue eingebaute Übungen nachtragen,
 /// ohne vom Nutzer gelöschte zurückzuholen.
 export function seedOrUpdate(state, lib) {
@@ -106,7 +109,11 @@ export function seedOrUpdate(state, lib) {
     const known = new Set(state.knownLibraryKeys?.length ? state.knownLibraryKeys : lib.firstVersionKeys);
     const existing = new Set(state.exercises.map((e) => e.guideKey));
     for (const t of lib.exercises) {
-      if (!known.has(t.key) && !existing.has(t.key)) state.exercises.push(exerciseFromTemplate(t));
+      if (known.has(t.key) || existing.has(t.key)) continue;
+      const e = exerciseFromTemplate(t);
+      state.exercises.push(e);
+      const plan = state.plans.find((p) => p.name === PLAN_ADDITIONS[t.key]);
+      if (plan) plan.items.push({ id: uid(), order: Math.max(-1, ...plan.items.map((i) => i.order)) + 1, weight: 0, sets: t.sets, reps: t.reps, duration: t.duration, exerciseId: e.id });
     }
   }
   state.knownLibraryKeys = allKeys;

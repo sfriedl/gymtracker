@@ -91,6 +91,7 @@ function exerciseFromTemplate(t) {
 }
 
 /// Neue eingebaute Übungen, die beim Nachtragen auch ans Ende eines vorhandenen Plans kommen.
+const PLANS_ADDED = ['Klettern']; // neue eingebaute Pläne, einmalig zusammen mit ihrer Übung angelegt
 const PLAN_ADDITIONS = { toeraise: 'Physio Fuß', footarchband: 'Physio Fuß' };
 
 /// Erster Start: eingebaute Übungen und Pläne anlegen. Später: neue eingebaute Übungen nachtragen,
@@ -108,14 +109,17 @@ export function seedOrUpdate(state, lib) {
     state.seeded = true;
   } else {
     const known = new Set(state.knownLibraryKeys?.length ? state.knownLibraryKeys : lib.firstVersionKeys);
-    const existing = new Set(state.exercises.map((e) => e.guideKey));
+    const existing = new Set(state.exercises.map((e) => e.guideKey)), added = {};
     for (const t of lib.exercises) {
       if (known.has(t.key) || existing.has(t.key)) continue;
       const e = exerciseFromTemplate(t);
       state.exercises.push(e);
+      added[t.key] = e;
       const plan = state.plans.find((p) => p.name === PLAN_ADDITIONS[t.key]);
       if (plan) plan.items.push({ id: uid(), order: Math.max(-1, ...plan.items.map((i) => i.order)) + 1, weight: 0, sets: t.sets, reps: t.reps, duration: t.duration, exerciseId: e.id });
     }
+    for (const p of lib.plans)
+      if (PLANS_ADDED.includes(p.name) && p.keys.every((k) => added[k]) && !state.plans.some((x) => x.name.trim().toLowerCase() === p.name.toLowerCase())) state.plans.push(makePlan(p, added, lib));
   }
   state.knownLibraryKeys = allKeys;
   migrate(state);
@@ -159,6 +163,7 @@ export function migrate(state) {
     state.symbolsV1 = true;
   }
   syncCardio(state);
+  syncClimbing(state);
   state.schema = SCHEMA;
 }
 
@@ -187,6 +192,24 @@ export function syncCardio(state) {
       // Gelöschte Übungen behalten ihre Markierung; ohne Markierung zählen Minuten-Übungen als Cardio.
       if (en.exerciseId) en.isCardio = is && !!en.isTimed;
       else en.isCardio ??= !!(en.isTimed && en.usesMinutes && !en.isUnilateral);
+    }
+  }
+}
+
+/// Klettern wird nur abgehakt: eine Zeile, ohne Gewicht, Zeit und Seiten. Gespeicherte Trainings werden nur markiert.
+export function syncClimbing(state) {
+  const climbing = new Set();
+  for (const e of state.exercises) {
+    if (e.category !== 'Klettern') continue;
+    climbing.add(e.id);
+    Object.assign(e, { isTimed: false, usesMinutes: false, usesWeight: false, isUnilateral: false });
+  }
+  for (const s of state.sessions) {
+    for (const en of s.entries) {
+      if (en.exerciseId) en.isClimb = climbing.has(en.exerciseId);
+      if (!en.isClimb || s.isFinished) continue;
+      Object.assign(en, { isTimed: false, usesMinutes: false, usesWeight: false, isUnilateral: false });
+      if (en.sets.length !== 1 || en.sets[0].side) en.sets = [{ done: en.sets.some((x) => x.done), reps: 1, weight: 0, duration: 0, grade: en.sets.find((x) => x.grade)?.grade || '' }];
     }
   }
 }

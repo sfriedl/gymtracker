@@ -12,8 +12,9 @@ const app = document.getElementById('app');
 
 // ---------------------------------------------------------------- Konstanten
 const MUSCLE_GROUPS = ['Hüfte', 'Beine', 'Gesäß', 'Rücken', 'Nacken', 'Bauch', 'Brust', 'Schultern', 'Arme', 'Ganzkörper', 'Cardio'];
-const DEFAULT_CATEGORIES = ['Hüft-Stabi', 'Nacken-Stabi', 'Rumpf', 'Allgemein', 'Cardio'];
+const DEFAULT_CATEGORIES = ['Hüft-Stabi', 'Nacken-Stabi', 'Rumpf', 'Allgemein', 'Cardio', 'Klettern'];
 const C = { mint: '#00c7be', blue: '#007aff', purple: '#af52de', orange: '#ff9500', pink: '#ff2d55', teal: '#30b0c7', indigo: '#5856d6', green: '#34c759', red: '#ff3b30', yellow: '#ffcc00' };
+const CLIMB_COLOR = '#74a80f';
 const PALETTE = [C.purple, C.blue, C.pink, C.teal, C.indigo, C.green, C.red, C.yellow];
 const SYMBOLS = [
   ['dumbbell.fill', 'dumbbell'], ['figure.strengthtraining.traditional', 'person-standing'], ['figure.run', 'footprints'],
@@ -38,7 +39,7 @@ function symbolIcon(name) {
   return 'dumbbell';
 }
 function categoryColor(cat) {
-  const fixed = { 'Hüft-Stabi': C.mint, 'Nacken-Stabi': C.blue, 'Rumpf': C.purple, 'Allgemein': C.orange, 'Cardio': C.pink }[cat];
+  const fixed = { 'Hüft-Stabi': C.mint, 'Nacken-Stabi': C.blue, 'Rumpf': C.purple, 'Allgemein': C.orange, 'Cardio': C.pink, 'Klettern': CLIMB_COLOR }[cat];
   if (fixed) return fixed;
   let sum = 0;
   for (const ch of cat) sum += ch.codePointAt(0);
@@ -117,20 +118,29 @@ const finishedSessions = () => S.sessions.filter((s) => s.isFinished);
 const byName = (a, b) => a.name.localeCompare(b.name, 'de');
 /// Cardio wird nur in Minuten erfasst, ohne Sätze.
 const isCardio = (e) => e?.category === 'Cardio';
+/// Klettern wird nur abgehakt, ohne Sätze und Zeit; dazu freiwillig der höchste geschaffte Schwierigkeitsgrad nach UIAA.
+const isClimb = (e) => e?.category === 'Klettern';
+const UIAA = ['1', '2', ...[3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap((n) => [`${n}-`, `${n}`, `${n}+`]), '12-', '12'];
+const gradeText = (x) => (x.grade ? `bis ${x.grade}` : 'geklettert');
+/// Ein Training, das nur aus Klettern besteht: Uhr und Dauer sind dort nicht wichtig.
+const isClimbSession = (s) => s.entries.length > 0 && s.entries.every((e) => e.isClimb);
 /// Sätze und Cardio-Minuten als Text, z. B. "3 / 10 Sätze · 0 / 20 min" bzw. erledigt "3 Sätze · 20 min".
 function amountText(s, { sep = ' / ', doneOnly = false } = {}) {
   const a = sessionAmounts(s), min = (sec) => Math.floor(sec / 60), out = [];
   if (doneOnly) {
-    if (a.sets || !a.cardio) out.push(`${a.sets} ${plural(a.sets, 'Satz', 'Sätze')}`);
+    if (a.sets || !(a.cardio || a.climbs)) out.push(`${a.sets} ${plural(a.sets, 'Satz', 'Sätze')}`);
     if (a.cardio) out.push(`${min(a.sec)} min`);
+    if (a.climbs) out.push(a.grades.length ? `Klettern bis ${a.grades.join(', ')}` : 'geklettert');
   } else {
-    if (a.setsTotal || !a.secTotal) out.push(`${a.sets}${sep}${a.setsTotal} Sätze`);
+    if (a.setsTotal || !(a.secTotal || a.climbsTotal)) out.push(`${a.sets}${sep}${a.setsTotal} Sätze`);
     if (a.secTotal) out.push(`${min(a.sec)}${sep}${min(a.secTotal)} min`);
+    if (a.climbsTotal) out.push(`${a.climbs}${sep}${a.climbsTotal} Klettern`);
   }
   return out.join(' · ');
 }
 function itemSummary(item) {
   const e = ex(item.exerciseId) || {};
+  if (isClimb(e)) return 'Nur abhaken';
   if (isCardio(e)) return durationText(item.duration, true);
   const amount = e.isTimed ? durationText(item.duration, e.usesMinutes) : `${item.reps} Wdh.`;
   let t = e.isTimed && e.usesMinutes && item.sets === 1 ? amount : `${item.sets} × ${amount}`;
@@ -140,6 +150,7 @@ function itemSummary(item) {
 }
 /// Text für einen Satz, z. B. "10 Wdh. · 20 kg" oder "30 s".
 function setText(en, x) {
+  if (en.isClimb) return gradeText(x);
   let t = en.isTimed ? durationText(x.duration, en.usesMinutes) : `${x.reps} Wdh.`;
   if (en.usesWeight && (x.weight > 0 || !en.isTimed)) t += ' · ' + kg(x.weight);
   return t;
@@ -339,7 +350,7 @@ function viewPlans() {
       <button class="grow tap" style="text-align:left;display:grid;gap:8px;padding:4px 0" data-a="open-plan" data-id="${p.id}">
         <b style="font-weight:600">${esc(p.name)}</b>
         ${items.length ? `<span class="stack">${items.map((i) => thumb(ex(i.exerciseId), 32)).join('')}</span>` : ''}
-        <span class="small sec">${p.items.length} Übungen${last ? ` · Zuletzt ${relative(last)}` : ''}</span>
+        <span class="small sec">${p.items.length} ${plural(p.items.length, 'Übung', 'Übungen')}${last ? ` · Zuletzt ${relative(last)}` : ''}</span>
       </button>
       ${iconBtn('ellipsis', 'plan-menu', 'Plan-Optionen', `data-id="${p.id}"`)}
     </div>`;
@@ -374,15 +385,16 @@ function viewPlanItem(v) {
   const e = ex(it.exerciseId) || {};
   const d = `data-id="${it.id}" data-plan="${p.id}"`;
   let amount;
-  if (isCardio(e)) amount = `<div class="row"><span class="grow">Minuten</span><div class="stepper"><button class="sb" data-a="item-step" ${d} data-k="min" data-d="-1" aria-label="Minuten verringern">${icon('minus')}</button>${minutesField(it.duration, 'item-min', d)}<button class="sb" data-a="item-step" ${d} data-k="min" data-d="1" aria-label="Minuten erhöhen">${icon('plus')}</button></div></div>`;
+  if (isClimb(e)) amount = '';
+  else if (isCardio(e)) amount = `<div class="row"><span class="grow">Minuten</span><div class="stepper"><button class="sb" data-a="item-step" ${d} data-k="min" data-d="-1" aria-label="Minuten verringern">${icon('minus')}</button>${minutesField(it.duration, 'item-min', d)}<button class="sb" data-a="item-step" ${d} data-k="min" data-d="1" aria-label="Minuten erhöhen">${icon('plus')}</button></div></div>`;
   else if (e.isTimed && e.usesMinutes) amount = `<div class="row"><span class="grow">Minuten</span>${stepper({ value: Math.max(1, Math.floor(it.duration / 60)), label: 'Minuten', a: 'item-step', data: d + ' data-k="min"', min: 1, max: 240, unit: 'min' })}</div>`;
   else if (e.isTimed) amount = `<div class="row"><span class="grow">Sekunden</span>${stepper({ value: it.duration, label: 'Sekunden', a: 'item-step', data: d + ' data-k="sec"', min: 5, max: 600, unit: 's' })}</div>`;
   else amount = `<div class="row"><span class="grow">Wiederholungen</span>${stepper({ value: it.reps, label: 'Wiederholungen', a: 'item-step', data: d + ' data-k="reps"', min: 1, max: 100 })}</div>`;
   return topbar({ left: backBtn(p.name), title: 'Übung bearbeiten' })
     + `<div class="group"><div class="card"><div class="row">${thumb(e, 64)}<div><div style="font-size:20px;font-weight:600">${esc(e.name || 'Übung')}</div><div class="sec">${esc([e.muscleGroup, e.category, e.isUnilateral ? 'pro Seite' : ''].filter(Boolean).join(' · '))}</div></div></div></div></div>`
     + (e.usesWeight ? group('Gewicht', `<div class="row center">${weightStepper(it.weight, 'item-weight', d, 'item-weight')}</div>`) : '')
-    + group(isCardio(e) ? 'Dauer' : e.isTimed ? (e.usesMinutes ? 'Sätze & Dauer' : 'Sätze & Haltedauer') : 'Sätze & Wiederholungen',
-      (isCardio(e) ? '' : `<div class="row"><span class="grow">Sätze</span>${stepper({ value: it.sets, label: 'Sätze', a: 'item-step', data: d + ' data-k="sets"', min: 1, max: 20 })}</div>`) + amount)
+    + (isClimb(e) ? group('', `<div class="row sec">Beim Klettern hakst du nur ab. Den höchsten Schwierigkeitsgrad kannst du im Training eintragen.</div>`) : group(isCardio(e) ? 'Dauer' : e.isTimed ? (e.usesMinutes ? 'Sätze & Dauer' : 'Sätze & Haltedauer') : 'Sätze & Wiederholungen',
+      (isCardio(e) ? '' : `<div class="row"><span class="grow">Sätze</span>${stepper({ value: it.sets, label: 'Sätze', a: 'item-step', data: d + ' data-k="sets"', min: 1, max: 20 })}</div>`) + amount))
     + (e.id ? group('', `<button class="row" data-a="open-exercise" data-id="${e.id}"><span class="grow">Ausführung & Fortschritt</span><span class="chev">${icon('chevron-right')}</span></button>`) : '');
 }
 
@@ -427,9 +439,16 @@ function viewExercise(v, inSheet = false) {
   if (!e) { if (!inSheet) pop(); return ''; }
   const g = guideOf(e);
   const head = g && !e.image ? animCard(e.guideKey) : `<div style="display:flex;justify-content:center;padding:0 0 16px">${thumb(e, 160)}</div>`;
-  const meta = [e.muscleGroup, e.category, e.isUnilateral ? 'pro Seite' : '', e.isTimed ? 'zeitbasiert' : '', !e.usesWeight ? 'ohne Gewicht' : ''].filter(Boolean).map(esc).join(' · ');
+  const meta = [e.muscleGroup, e.category, e.isUnilateral ? 'pro Seite' : '', e.isTimed ? 'zeitbasiert' : '', !e.usesWeight && !isClimb(e) ? 'ohne Gewicht' : ''].filter(Boolean).map(esc).join(' · ');
   let body = '';
-  if (ui.detailTab === 'guide') {
+  if (isClimb(e)) {
+    const list = finishedEntries(S, e.id).reverse(), last = list.find((en) => en.best.grade);
+    if (e.notes) body += group('Meine Notizen', `<div class="row" style="white-space:pre-wrap">${esc(e.notes)}</div>`);
+    if (!list.length) body += group('', empty('trending-up', 'Noch keine Daten', 'Sobald du Klettern in einem Training abhakst, siehst du es hier.'));
+    else body += `<div class="tiles"><div class="tile"><div class="k">${icon('calendar')} Klettertage</div><div class="v num t-blue">${new Set(list.map((en) => startOfDay(en.date))).size}</div></div>
+        <div class="tile"><div class="k">${icon('trending-up')} Zuletzt</div><div class="v num accent">${last ? esc(last.best.grade) : '–'}</div></div></div>`
+      + group('Verlauf', list.map((en) => `<div class="row"><span class="grow">${dShort.format(en.date)}</span><span class="sec">${esc(gradeText(en.best))}</span></div>`).join(''), 'Rechts steht der höchste geschaffte Schwierigkeitsgrad (UIAA).');
+  } else if (ui.detailTab === 'guide') {
     if (g) body += guideSections(g);
     if (e.notes) body += group('Meine Notizen', `<div class="row" style="white-space:pre-wrap">${esc(e.notes)}</div>`);
     if (!g && !e.notes) body += group('', `<div class="row sec">Für eigene Übungen kannst du unter „Bearbeiten“ Notizen zur Ausführung hinterlegen.</div>`);
@@ -457,7 +476,7 @@ function viewExercise(v, inSheet = false) {
   }
   const bar = inSheet ? '' : topbar({ left: backBtn(), title: esc(e.name), right: textBtn('Bearbeiten', 'edit-exercise', false, `data-id="${e.id}"`) });
   return bar + `<div style="height:12px"></div>` + head
-    + `<div class="group" style="margin-bottom:8px">${seg([['guide', 'Ausführung'], ['progress', 'Fortschritt']], ui.detailTab, 'detail-tab')}<div class="gf">${meta}</div></div><div style="height:14px"></div>` + body;
+    + `<div class="group" style="margin-bottom:8px">${isClimb(e) ? '' : seg([['guide', 'Ausführung'], ['progress', 'Fortschritt']], ui.detailTab, 'detail-tab')}<div class="gf">${meta}</div></div><div style="height:14px"></div>` + body;
 }
 
 // ---------------------------------------------------------------- Reiter: Coach
@@ -498,7 +517,7 @@ function viewCoach() {
     const all = [...r.scores].reverse(), shown = ui.allScores ? all : all.slice(0, 8);
     lastPts = group('Letzte Trainings und Punkte', shown.map((p) => {
       const s = session(p.id);
-      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${s.noDuration ? '' : sessionDuration(s) + ' · '}${amountText(s, { doneOnly: true })}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
+      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${s.noDuration || isClimbSession(s) ? '' : sessionDuration(s) + ' · '}${esc(amountText(s, { doneOnly: true }))}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
     }).join('')
       + (all.length > 8 ? `<button class="row link" data-a="all-scores">${ui.allScores ? 'Weniger anzeigen' : `Alle ${all.length} Trainings anzeigen`}</button>` : '')
       + (r.aboveUsualWeekStarts.length ? lab('Wochen mit mehr Übungen als sonst', `${r.aboveUsualWeekStarts.length}× · +${r.weekBonusPoints}`) : ''));
@@ -553,8 +572,8 @@ const startOfMonth = (t, n = 0) => { const d = new Date(startOfDay(t)); d.setDat
 /// Name des Trainings für die Statistik: der heutige Name des Plans, sonst der damals gespeicherte.
 const trainName = (s) => (plan(s.planId) || S.plans.find((p) => p.name === s.planName))?.name || s.planName;
 /// Feste Farben, von Sabrina so gewünscht; in dieser Reihenfolge stehen die Trainings auch in den Diagrammen.
-const FIXED_COLORS = { 'training 1': '#f08c00', 'training 2': '#2f6fde', 'physio hüfte': '#0b9e8e', 'physio fuß': '#8e4ec6', cardio: '#e5487a' };
-const FREE_COLORS = ['#8a6a4a', '#6b9a1f', '#38a3d1', '#c8372d', '#6f7785'];
+const FIXED_COLORS = { 'training 1': '#f08c00', 'training 2': '#2f6fde', 'physio hüfte': '#0b9e8e', 'physio fuß': '#8e4ec6', cardio: '#e5487a', klettern: CLIMB_COLOR };
+const FREE_COLORS = ['#8a6a4a', '#38a3d1', '#c8372d', '#6f7785'];
 const colorKey = (name) => name.trim().toLocaleLowerCase('de').normalize('NFC');
 /// Alle anderen Trainings bekommen beim ersten Mal eine freie Farbe, die mit den Daten gespeichert wird.
 function trainColor(name) {
@@ -569,21 +588,27 @@ function trainColor(name) {
   return map[name];
 }
 /// Welche Trainings in der Statistik zählen: mindestens 5 gemachte Übungen, Cardio ab 30 Minuten, kein „Freies Training“.
+/// Klettern zählt immer, sobald es abgehakt ist, auch wenn das Training sonst nicht zählen würde; es erscheint dann als „Klettern“.
 /// Ein freies Training nur aus Cardio-Übungen erscheint als „Cardio“.
 const MIN_EXERCISES = 5, MIN_CARDIO_MINUTES = 30;
 const doneEntries = (s) => s.entries.filter((e) => completedSets(e) > 0);
 const onlyCardio = (s) => { const done = doneEntries(s); return done.length > 0 && done.every((e) => ex(e.exerciseId)?.category === 'Cardio'); };
 const isFree = (s) => colorKey(trainName(s)) === 'freies training';
-const statName = (s) => (isFree(s) && onlyCardio(s) ? 'Cardio' : trainName(s));
+const climbed = (s) => s.entries.some((e) => e.isClimb && completedSets(e) > 0);
+function statName(s) {
+  if (climbed(s) && !countsWithoutClimbing(s)) return isClimbSession(s) && !isFree(s) ? trainName(s) : 'Klettern';
+  return isFree(s) && onlyCardio(s) ? 'Cardio' : trainName(s);
+}
 /// Eingetragene Minuten der erledigten Sätze; ohne Zeitangabe die Dauer des Trainings.
 function cardioMinutes(s) {
   const sec = doneEntries(s).filter((e) => e.isTimed).reduce((a, e) => a + e.sets.filter((x) => x.done).reduce((b, x) => b + x.duration, 0), 0);
   return sec > 0 ? sec / 60 : ((s.endDate || s.startDate) - s.startDate) / 60000;
 }
-function countsInStats(s) {
+function countsWithoutClimbing(s) {
   if (onlyCardio(s) || colorKey(trainName(s)).includes('cardio')) return doneEntries(s).length > 0 && cardioMinutes(s) >= MIN_CARDIO_MINUTES;
   return !isFree(s) && doneEntries(s).length >= MIN_EXERCISES;
 }
+const countsInStats = (s) => climbed(s) || countsWithoutClimbing(s);
 const statSessions = () => finishedSessions().filter(countsInStats).sort((a, b) => b.startDate - a.startDate);
 const statNav = (kind, title, isFirst, isLast) => {
   const b = (d, ic, label, off) => `<button class="tb" data-a="stat-nav" data-k="${kind}" data-d="${d}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic)}</button>`;
@@ -654,7 +679,7 @@ function calendarSection(fin, order) {
     const list = on(d);
     cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(statName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(statName(s))}"></i>`).join('')}</span></button>`;
   }
-  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr${onlyCardio(s) ? ' · ' + durationString(cardioMinutes(s) * 60000) : s.noDuration ? '' : ' · ' + sessionDuration(s)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
+  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr${isClimbSession(s) ? ' · ' + esc(targetText(s.entries[0])) : onlyCardio(s) ? ' · ' + durationString(cardioMinutes(s) * 60000) : s.noDuration ? '' : ' · ' + sessionDuration(s)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
   return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), !canMove('cal', 1), !canMove('cal', -1))}<div class="sw"><div class="cal">${cells}</div>${legend(names)}${detail}</div></div>`);
 }
 /// Blättern geht mindestens ein Jahr zurück, bei älteren Trainings bis zum ersten. Weiter als bis heute geht es nicht.
@@ -862,7 +887,7 @@ function viewStats() {
       <div class="tile"><div class="k">${icon('trophy')} Gesamt</div><div class="v num green">${fin.length}</div></div></div>`
     + bodyWeightSection()
     + calendarSection(fin, order) + weekColumns(fin, order) + monthColumns(fin, order)
-    + `<div class="group statnote"><div class="gf">Gezählt werden Trainings mit mindestens ${MIN_EXERCISES} gemachten Übungen und Cardio ab ${MIN_CARDIO_MINUTES} Minuten, ohne „Freies Training“. Alle Trainings findest du im Coach.</div></div>`
+    + `<div class="group statnote"><div class="gf">Gezählt werden Trainings mit mindestens ${MIN_EXERCISES} gemachten Übungen und Cardio ab ${MIN_CARDIO_MINUTES} Minuten und jedes Klettern, ohne „Freies Training“. Alle Trainings findest du im Coach.</div></div>`
     + group('Fortschritt pro Übung', trained.length ? trained.map((e) => {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;
@@ -877,8 +902,8 @@ function viewSession(v) {
   const am = sessionAmounts(s);
   const volume = s.entries.reduce((a, e) => a + (e.isTimed ? 0 : e.sets.filter((x) => x.done).reduce((b, x) => b + x.reps * x.weight, 0)), 0);
   return topbar({ left: backBtn(ui.tab === 'coach' ? 'Coach' : 'Statistik'), title: esc(s.planName), right: textBtn('Bearbeiten', 'edit-session', false, `data-id="${s.id}"`) + iconBtn('trash-2', 'delete-session', 'Training löschen', `data-id="${s.id}"`) })
-    + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + (s.noDuration ? '' : lab('Dauer', sessionDuration(s))) + (am.setsTotal || !am.secTotal ? lab('Sätze', `${am.sets} / ${am.setsTotal}`) + lab('Volumen', kg(volume)) : '') + (am.secTotal ? lab('Cardio', durationText(am.sec, true)) : ''))
-    + group('Übungen', sortedEntries(s).map((e) => `<div class="row thumbrow">${thumb(ex(e.exerciseId) || { category: '' }, 40)}<span class="grow">${esc(e.exerciseName)}<div class="sub">${e.isCardio ? (completedSets(e) ? esc(targetText(e)) : 'nicht gemacht') : `${completedSets(e)}/${e.sets.length} Sätze · bester ${esc(targetText(e))}`}</div>${completedSets(e) && !e.isCardio ? `<div class="sub num">${esc(e.sets.filter((x) => x.done).map((x) => shortSet(e, x)).join(' · '))}</div>` : ''}</span>${isComplete(e) ? `<span class="green">${icon('circle-check')}</span>` : ''}</div>`).join(''));
+    + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + (s.noDuration || isClimbSession(s) ? '' : lab('Dauer', sessionDuration(s))) + (am.setsTotal || !(am.secTotal || am.climbsTotal) ? lab('Sätze', `${am.sets} / ${am.setsTotal}`) + lab('Volumen', kg(volume)) : '') + (am.secTotal ? lab('Cardio', durationText(am.sec, true)) : '') + (am.grades.length ? lab('Höchster Grad', esc(am.grades.join(', '))) : ''))
+    + group('Übungen', sortedEntries(s).map((e) => `<div class="row thumbrow">${thumb(ex(e.exerciseId) || { category: '' }, 40)}<span class="grow">${esc(e.exerciseName)}<div class="sub">${e.isCardio || e.isClimb ? (completedSets(e) ? esc(targetText(e)) : 'nicht gemacht') : `${completedSets(e)}/${e.sets.length} Sätze · bester ${esc(targetText(e))}`}</div>${completedSets(e) && !e.isCardio && !e.isClimb ? `<div class="sub num">${esc(e.sets.filter((x) => x.done).map((x) => shortSet(e, x)).join(' · '))}</div>` : ''}</span>${isComplete(e) ? `<span class="green">${icon('circle-check')}</span>` : ''}</div>`).join(''));
 }
 function viewWeights() {
   const entries = [...S.bodyWeights].sort((a, b) => b.date - a.date);
@@ -911,6 +936,8 @@ function workoutSheet() {
     const rows = en.sets.map((x, i) => {
       if (!x.side || x.side === 'L') n++;
       const di = `${d} data-i="${i}"`;
+      if (en.isClimb) return `<div class="setrow cardio"><label class="grade"><span>Höchster Grad <small>UIAA, freiwillig</small></span><select data-f="set-grade" ${di} aria-label="Höchster Grad nach UIAA"><option value="">–</option>${UIAA.map((g) => `<option ${g === x.grade ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+        <button class="set ${x.done ? 'done' : ''}" data-a="toggle-set" ${di} aria-label="${esc(en.exerciseName)}, ${x.done ? 'erledigt' : 'offen'}">${icon('check')}</button></div>`;
       const amount = en.isTimed
         ? `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="kürzer">${icon('minus')}</button>${en.isCardio ? minutesField(x.duration, 'set-min', di) : `<span class="num">${durationText(x.duration, en.usesMinutes)}</span>`}<button class="sb" data-a="set-step" ${di} data-d="1" aria-label="länger">${icon('plus')}</button></div>`
         : `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="weniger Wiederholungen">${icon('minus')}</button><span class="num">${x.reps}</span><button class="sb" data-a="set-step" ${di} data-d="1" aria-label="mehr Wiederholungen">${icon('plus')}</button></div>`;
@@ -919,7 +946,7 @@ function workoutSheet() {
       return `<div class="setrow ${en.isCardio ? 'cardio' : en.usesWeight ? '' : 'nw'} ${x.side ? 'side' : ''} ${x.side === 'R' ? 'r' : ''}"><span class="sl">${label}</span>${amount}${weight}
         <button class="set ${x.done ? 'done' : ''} ${x.side ? 'small' : ''}" data-a="toggle-set" ${di} aria-label="${en.isCardio ? esc(en.exerciseName) : `Satz ${n}${x.side ? ' ' + (x.side === 'L' ? 'links' : 'rechts') : ''}`}, ${x.done ? 'erledigt' : 'offen'}">${x.done || en.isCardio ? icon('check') : (x.side || n)}</button></div>`;
     }).join('');
-    const head = en.isCardio ? '' : `<div class="setrow hdr ${en.usesWeight ? '' : 'nw'}"><span class="sl">Satz</span><span>${en.isTimed ? 'Dauer' : 'Wdh.'}</span>${en.usesWeight ? '<span>Gewicht</span>' : ''}<span></span></div>`;
+    const head = en.isCardio || en.isClimb ? '' : `<div class="setrow hdr ${en.usesWeight ? '' : 'nw'}"><span class="sl">Satz</span><span>${en.isTimed ? 'Dauer' : 'Wdh.'}</span>${en.usesWeight ? '<span>Gewicht</span>' : ''}<span></span></div>`;
     let timer = '';
     if (en.isTimed && !en.isCardio && !full) {
       const end = ui.timers[en.id];
@@ -927,7 +954,7 @@ function workoutSheet() {
       timer = end ? `<div class="countdown" data-countdown="${en.id}">${progressBar(end - Date.now(), ui.timerTotal[en.id] || 1)}<b>${clock(end - Date.now() + 999)}</b><button data-a="timer-stop" ${d} aria-label="Timer stoppen">${icon('circle-stop')}</button></div>`
         : `<button class="timerbtn" data-a="timer-start" ${d}>${icon('timer')} ${en.usesMinutes ? 'Timer starten · ' : 'Halten starten · '}${durationText(next.duration, en.usesMinutes)}${next.side ? ' · ' + (next.side === 'L' ? 'links' : 'rechts') : ''}</button>`;
     }
-    const setsWord = en.isCardio ? (full ? 'erledigt' : 'offen') : uni ? `${c} / ${en.sets.length} Seiten-Sätze` : `${c} / ${en.sets.length} Sätze`;
+    const setsWord = en.isCardio || en.isClimb ? (full ? 'erledigt' : 'offen') : uni ? `${c} / ${en.sets.length} Seiten-Sätze` : `${c} / ${en.sets.length} Sätze`;
     return `<section class="group"><div class="card entry">
       <div class="hd">${thumb(e || { category: '', muscleGroup: '' }, 52)}<span class="grow"><b>${esc(en.exerciseName)}</b><div class="small num ${full ? 'green' : 'sec'}" style="font-size:15px">${setsWord}${uni ? ' · L/R' : ''}</div></span>
         ${full ? `<span class="green">${icon('badge-check', '')}</span>` : ''}
@@ -935,7 +962,7 @@ function workoutSheet() {
         ${iconBtn('ellipsis', 'entry-menu', 'Optionen', d)}</div>
       ${timer}
       <div class="sets">${head}${rows}</div>
-      ${en.isCardio ? '' : `<button class="addset" data-a="add-set" ${d}>${icon('plus')} Satz hinzufügen</button>`}
+      ${en.isCardio || en.isClimb ? '' : `<button class="addset" data-a="add-set" ${d}>${icon('plus')} Satz hinzufügen</button>`}
     </div></section>`;
   }).join('');
   const fresh = ui.workoutFresh; ui.workoutFresh = false;
@@ -944,7 +971,7 @@ function workoutSheet() {
     <div class="body">
       ${workoutSwitcher(s)}
       <section class="group"><div class="card" style="padding:14px 16px;display:grid;gap:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center">${isBackfill(s) ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num" data-amount>${amountText(s)}</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">${isBackfill(s) ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : isClimbSession(s) ? '<b style="font-size:17px">Klettern</b>' : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num" data-amount>${isClimbSession(s) ? (done ? 'erledigt' : 'offen') : amountText(s)}</span></div>
         ${progressBar(done, Math.max(total, 1), total > 0 && done === total)}</div></section>
       ${entries}
       ${group('', `<button class="row link" data-a="add-to-session">${icon('plus')} Übung hinzufügen</button>`)}
@@ -981,7 +1008,7 @@ function editSheet(sh) {
         <button class="row link" data-a="new-category">${icon('tag')} Neue Art anlegen</button>
         <label class="row"><span class="grow">Muskelgruppe</span><select class="field" data-f="ed-group">${MUSCLE_GROUPS.map((x) => `<option ${x === d.muscleGroup ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`,
       'Die Art ist wie ein Tag, z. B. Hüft-Stabi oder Allgemein. Danach sind die Übungen sortiert, innerhalb einer Art nach Muskelgruppe.')
-    + (isCardio(d) ? group('Erfassung', `<div class="row"><span class="grow">Dauer</span><span class="sec">nur Minuten</span></div>`, 'Cardio wird ohne Sätze erfasst: Du trägst nur die Minuten ein.') : group('Erfassung', `<div class="row"><span class="grow">Mit Gewicht</span>${toggle(d.usesWeight, 'ed-weight', 'Mit Gewicht')}</div>
+    + (isClimb(d) ? group('Erfassung', `<div class="row sec">Nur abhaken, dazu freiwillig der höchste Schwierigkeitsgrad.</div>`) : isCardio(d) ? group('Erfassung', `<div class="row"><span class="grow">Dauer</span><span class="sec">nur Minuten</span></div>`, 'Cardio wird ohne Sätze erfasst: Du trägst nur die Minuten ein.') : group('Erfassung', `<div class="row"><span class="grow">Mit Gewicht</span>${toggle(d.usesWeight, 'ed-weight', 'Mit Gewicht')}</div>
         <div class="row"><span class="grow">Einseitig (links und rechts)</span>${toggle(d.isUnilateral, 'ed-uni', 'Einseitig')}</div>
         <div class="row"><span class="grow">Zeitbasiert</span>${toggle(d.isTimed, 'ed-timed', 'Zeitbasiert')}</div>
         ${d.isTimed ? `<div class="row">${seg([['s', 'Sekunden'], ['m', 'Minuten']], d.usesMinutes ? 'm' : 's', 'ed-unit')}</div>` : ''}`,
@@ -999,7 +1026,7 @@ function guideSheet(sh) {
 }
 function rulesSheet() {
   const R = coach.RULES;
-  return sheetFrame(group('', lab('Pro abgehaktem Satz oder Cardio-Übung', `+${R.pointsPerSet}`) + lab('Alles geschafft', `+${R.completeBonus}`) + lab('Neuer Bestwert pro Übung', `+${R.recordBonus}`) + lab('Mehr Übungen als sonst (pro Woche)', `+${R.moreThanUsualBonus}`),
+  return sheetFrame(group('', lab('Pro abgehaktem Satz, Cardio oder Klettern', `+${R.pointsPerSet}`) + lab('Alles geschafft', `+${R.completeBonus}`) + lab('Neuer Bestwert pro Übung', `+${R.recordBonus}`) + lab('Mehr Übungen als sonst (pro Woche)', `+${R.moreThanUsualBonus}`),
     'Ein Bestwert zählt, wenn du bei einer Übung mehr schaffst als je zuvor: mehr Gewicht, bei Übungen ohne Gewicht mehr Wiederholungen, bei Zeitübungen eine längere Dauer.<br><br>„Mehr als sonst“: In dieser Woche machst du mehr Übungen als im Schnitt deiner Trainingswochen in den 4 Wochen davor.'),
   { title: 'So gibt es Punkte', right: textBtn('Fertig', 'close', true), half: true });
 }
@@ -1011,7 +1038,7 @@ function summarySheet(sh) {
   const levelUp = after.level.number > before.level.number;
   let c = `<div class="hero">${icon(levelUp ? 'star' : 'party-popper')}<div class="pts num">+${gained} Punkte</div>${score ? `<div class="sec">${esc(coach.cheer(score))}</div>` : ''}${levelUp ? `<b class="accent">Level ${after.level.number}: ${esc(after.level.name)}!</b>` : ''}</div>`;
   if (score) {
-    c += group('Punkte', lab(amountText(session(sh.id), { doneOnly: true }), `+${score.setPoints}`) + (score.allDone ? lab('Alles geschafft', `+${score.completePoints}`) : '')
+    c += group('Punkte', lab(esc(amountText(session(sh.id), { doneOnly: true })), `+${score.setPoints}`) + (score.allDone ? lab('Alles geschafft', `+${score.completePoints}`) : '')
       + (score.records.length ? lab(`${score.records.length} ${plural(score.records.length, 'Bestwert', 'Bestwerte')}`, `+${score.recordPoints}`) : '')
       + (weekBonus > 0 ? lab('Mehr Übungen als sonst 💪', `+${weekBonus}`) : ''));
     if (score.records.length) c += group('Neue Bestwerte', score.records.map((n) => `<div class="row green">${icon('circle-arrow-up')} ${esc(n)}</div>`).join(''));
@@ -1202,7 +1229,7 @@ function addToPlan(p, ids) {
     if (last) { item.weight = last.best.weight; item.reps = last.best.reps; item.duration = last.best.duration; }
     else if (t) { item.reps = t.reps; item.duration = t.duration; item.sets = t.sets; }
     else if (e.usesMinutes) { item.sets = 1; item.duration = 1200; }
-    if (isCardio(e)) item.sets = 1;
+    if (isCardio(e) || isClimb(e)) item.sets = 1;
     p.items.push(item);
   }
   save();
@@ -1214,7 +1241,7 @@ function addToSession(s, ids) {
     const last = lastValues(e)?.best;
     const base = { reps: last?.reps ?? libFor(e.guideKey)?.reps ?? 10, weight: last?.weight ?? 0, duration: last?.duration ?? libFor(e.guideKey)?.duration ?? (e.usesMinutes ? 1200 : 30) };
     s.entries.push({
-      id: store.uid(), order: order++, exerciseName: e.name, ...base, sets: makeSets(isCardio(e) ? 1 : 3, base, e.isUnilateral), isCardio: isCardio(e),
+      id: store.uid(), order: order++, exerciseName: e.name, ...base, sets: makeSets(isCardio(e) || isClimb(e) ? 1 : 3, base, e.isUnilateral), isCardio: isCardio(e), isClimb: isClimb(e),
       isTimed: e.isTimed, usesMinutes: e.usesMinutes, usesWeight: e.usesWeight, isUnilateral: !!e.isUnilateral, exerciseId: e.id,
     });
   }
@@ -1242,7 +1269,7 @@ function startWorkout(p, backfill = null, again = false) {
   sortedItems(p).forEach((it, i) => {
     const e = ex(it.exerciseId) || {};
     const base = { reps: it.reps, weight: it.weight, duration: it.duration };
-    s.entries.push({ id: store.uid(), order: i, exerciseName: e.name || 'Übung', ...base, sets: makeSets(isCardio(e) ? 1 : it.sets, base, !!e.isUnilateral), isCardio: isCardio(e),
+    s.entries.push({ id: store.uid(), order: i, exerciseName: e.name || 'Übung', ...base, sets: makeSets(isCardio(e) || isClimb(e) ? 1 : it.sets, base, !!e.isUnilateral), isCardio: isCardio(e), isClimb: isClimb(e),
       isTimed: !!e.isTimed, usesMinutes: !!e.usesMinutes, usesWeight: e.usesWeight ?? true, isUnilateral: !!e.isUnilateral, exerciseId: it.exerciseId });
   });
   S.sessions.push(s); save();
@@ -1255,6 +1282,8 @@ function finishWorkout() {
   const p = s.planId ? plan(s.planId) : null;
   const finish = (updatePlan) => {
     s.endDate = s.noDuration ? s.startDate : s.plannedDuration > 0 ? s.startDate + s.plannedDuration * 1000 : Date.now(); s.isFinished = true;
+    // Klettern gilt beim Speichern als gemacht, wenn ein Grad eingetragen ist oder das Training nur daraus besteht.
+    for (const en of s.entries) if (en.isClimb) for (const x of en.sets) if (x.grade || isClimbSession(s)) x.done = true;
     if (updatePlan && p) {
       for (const en of s.entries) {
         if (completedSets(en) === 0 || !en.exerciseId) continue;
@@ -1268,13 +1297,13 @@ function finishWorkout() {
     ui.sheets.push({ type: 'summary', id: s.id });
   };
   const acts = [];
-  if (p) acts.push({ label: 'Speichern & Gewichte in Plan übernehmen', fn: () => finish(true) });
+  if (p && !isClimbSession(s)) acts.push({ label: 'Speichern & Gewichte in Plan übernehmen', fn: () => finish(true) });
   acts.push({ label: 'Speichern', fn: () => finish(false) });
   acts.push({ label: 'Training verwerfen', role: 'destructive', fn: () => {
     S.sessions = S.sessions.filter((x) => x.id !== s.id); clearTimers(s); ui.workoutOpen = false; save();
   } });
   acts.push({ label: 'Weiter trainieren', role: 'cancel' });
-  actionSheet(activeSessions().length > 1 ? `„${s.planName}“ beenden?` : 'Training beenden?', `${amountText(s)} erledigt.`, acts);
+  actionSheet(activeSessions().length > 1 ? `„${s.planName}“ beenden?` : 'Training beenden?', isClimbSession(s) ? '' : `${amountText(s)} erledigt.`, acts);
 }
 function openEdit(id, onSave) {
   const e = id ? ex(id) : null;
@@ -1289,6 +1318,7 @@ function saveEdit(sh) {
   Object.assign(e, { name, muscleGroup: d.muscleGroup, category: d.category, symbolName: d.symbolName, image: d.image, notes: d.notes, isTimed: d.isTimed, usesMinutes: d.isTimed && d.usesMinutes, usesWeight: d.usesWeight, isUnilateral: !!d.isUnilateral });
   for (const s of S.sessions) for (const en of s.entries) if (en.exerciseId === e.id) en.exerciseName = name;
   store.syncCardio(S);
+  store.syncClimbing(S);
   save();
   ui.sheets.pop();
   sh.onSave?.(e);
@@ -1413,7 +1443,7 @@ const ACTIONS = {
   },
   'edit-session': (el) => {
     const x = session(el.dataset.id);
-    openSheet({ type: 'session-edit', id: x.id, start: localDT(x.startDate), minutes: x.noDuration ? null : Math.max(5, Math.round(((x.endDate || x.startDate) - x.startDate) / 300000) * 5) });
+    openSheet({ type: 'session-edit', id: x.id, start: localDT(x.startDate), minutes: x.noDuration || isClimbSession(x) ? null : Math.max(5, Math.round(((x.endDate || x.startDate) - x.startDate) / 300000) * 5) });
   },
   'session-save': () => {
     const sh = topSheet(), x = session(sh.id);
@@ -1537,6 +1567,9 @@ app.addEventListener('input', (ev) => {
     const n = Math.round(parseNum(el.value));
     const target = f === 'set-min' ? findEntry(el.dataset.id)?.sets[+el.dataset.i] : plan(el.dataset.plan)?.items.find((i) => i.id === el.dataset.id);
     if (target && n >= 1) { target.duration = Math.min(240, n) * 60; save(); }
+  } else if (f === 'set-grade') {
+    const x = findEntry(el.dataset.id)?.sets[+el.dataset.i];
+    if (x) { x.grade = el.value; save(); }
   } else if (f === 'search') {
     ui.search = el.value;
     const list = filterExercises(ui.search);
@@ -1551,6 +1584,7 @@ app.addEventListener('input', (ev) => {
 app.addEventListener('change', async (ev) => {
   const el = ev.target, f = el.dataset.f;
   const sh = topSheet();
+  if (f === 'set-grade') return; // schon gespeichert; nicht neu zeichnen, sonst geht ein gleichzeitiger Tipp auf den Haken verloren
   if (f === 'ed-category') sh.draft.category = el.value;
   else if (f === 'ed-group') sh.draft.muscleGroup = el.value;
   else if (f === 'ed-weight') sh.draft.usesWeight = el.checked;

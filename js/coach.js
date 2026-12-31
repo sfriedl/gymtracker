@@ -39,9 +39,12 @@ export const isComplete = (e) => e.sets.length > 0 && e.sets.every((x) => x.done
 export const sessionCompleted = (s) => s.entries.reduce((a, e) => a + completedSets(e), 0);
 /// Fortschritt getrennt nach Sätzen und Cardio-Minuten.
 export function sessionAmounts(s) {
-  const r = { sets: 0, setsTotal: 0, cardio: 0, sec: 0, secTotal: 0 };
+  const r = { sets: 0, setsTotal: 0, cardio: 0, sec: 0, secTotal: 0, climbs: 0, climbsTotal: 0, grades: [] };
   for (const e of s.entries) {
-    if (e.isCardio) {
+    if (e.isClimb) {
+      r.climbs += completedSets(e); r.climbsTotal += e.sets.length;
+      for (const x of e.sets) if (x.done && x.grade) r.grades.push(x.grade);
+    } else if (e.isCardio) {
       r.cardio += completedSets(e);
       for (const x of e.sets) { r.secTotal += x.duration; if (x.done) r.sec += x.duration; }
     } else { r.sets += completedSets(e); r.setsTotal += e.sets.length; }
@@ -69,6 +72,7 @@ export function bestSet(e) {
   });
 }
 export function progressValue(e) {
+  if (e.isClimb) return 0; // Schwierigkeitsgrade geben keinen Bestwert
   const b = bestSet(e);
   if (e.usesWeight && b.weight > 0) return b.weight;
   if (e.isTimed) return e.usesMinutes ? b.duration / 60 : b.duration;
@@ -199,7 +203,7 @@ function messages(r, state, sessions, now) {
   const last = sessions[sessions.length - 1];
   if (!last) {
     return [{ icon: 'hand', tint: 'orange', title: 'Willkommen!',
-      text: 'Starte dein erstes Training in einem Plan. Für jeden Satz, jede Cardio-Übung, jeden neuen Bestwert und Wochen mit mehr Übungen als sonst bekommst du Punkte. Leg oben fest, welcher Plan wie oft pro Woche dran sein soll.' }];
+      text: 'Starte dein erstes Training in einem Plan. Für jeden Satz, jedes Cardio und Klettern, jeden neuen Bestwert und Wochen mit mehr Übungen als sonst bekommst du Punkte. Leg oben fest, welcher Plan wie oft pro Woche dran sein soll.' }];
   }
   const today = startOfDay(now);
   const since = daysBetween(last.startDate, now);

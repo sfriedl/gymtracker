@@ -308,3 +308,5 @@ textarea.field { resize: vertical; min-height: 64px; }
 .daychart .chart text { font-size: 12px; paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
 .daychart .chart .day { fill: var(--ink); font-size: 11.5px; }
 .daychart .first { stroke: var(--sec); stroke-dasharray: 3 4; opacity: .6; }
+.statnote { margin-top: -14px; }
+.statnote .gf { padding-top: 0; }

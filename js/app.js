@@ -475,7 +475,7 @@ function viewCoach() {
 
 // ---------------------------------------------------------------- Reiter: Statistik
 function periodCounts(kind, n) {
-  const fin = finishedSessions(), out = [];
+  const fin = statSessions(), out = [];
   for (let o = n - 1; o >= 0; o--) {
     let start, end;
     if (kind === 'week') { start = coach.addWeeks(startOfWeek(Date.now()), -o); end = coach.addWeeks(start, 1); }
@@ -514,17 +514,32 @@ const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); r
 const startOfMonth = (t, n = 0) => { const d = new Date(startOfDay(t)); d.setDate(1); d.setMonth(d.getMonth() + n); return d.getTime(); };
 /// Name des Trainings für die Statistik: der heutige Name des Plans, sonst der damals gespeicherte.
 const trainName = (s) => (plan(s.planId) || S.plans.find((p) => p.name === s.planName))?.name || s.planName;
-const TRAIN_COLORS = ['#f08c00', '#2f6fde', '#0b9e8e', '#8e4ec6', '#e5487a', '#8a6a4a', '#6b9a1f', '#38a3d1', '#c8372d', '#6f7785'];
-/// Jedes Training behält seine Farbe: Sie wird beim ersten Mal vergeben und mit den Daten gespeichert.
+/// Feste Farben, von Sabrina so gewünscht; in dieser Reihenfolge stehen die Trainings auch in den Diagrammen.
+const FIXED_COLORS = { 'training 1': '#f08c00', 'training 2': '#2f6fde', 'physio hüfte': '#0b9e8e', 'physio fuß': '#8e4ec6', cardio: '#e5487a' };
+const FREE_COLORS = ['#8a6a4a', '#6b9a1f', '#38a3d1', '#c8372d', '#6f7785'];
+const colorKey = (name) => name.trim().toLocaleLowerCase('de').normalize('NFC');
+/// Alle anderen Trainings bekommen beim ersten Mal eine freie Farbe, die mit den Daten gespeichert wird.
 function trainColor(name) {
+  const fixed = FIXED_COLORS[colorKey(name)];
+  if (fixed) return fixed;
   const map = (S.trainColors ||= {});
-  if (!Object.hasOwn(map, name)) {
-    const used = Object.values(map), count = (c) => used.filter((u) => u === c).length;
-    map[name] = TRAIN_COLORS.reduce((a, c) => (count(c) < count(a) ? c : a));
+  if (!Object.hasOwn(map, name) || !FREE_COLORS.includes(map[name])) {
+    const used = Object.entries(map).filter(([n]) => n !== name && !FIXED_COLORS[colorKey(n)]).map(([, c]) => c), count = (c) => used.filter((u) => u === c).length;
+    map[name] = FREE_COLORS.reduce((a, c) => (count(c) < count(a) ? c : a));
     save();
   }
   return map[name];
 }
+/// Welche Trainings in der Statistik zählen: kein „Freies Training“ und mindestens 5 gemachte Übungen, außer bei Cardio.
+const MIN_EXERCISES = 5;
+function countsInStats(s) {
+  const name = colorKey(trainName(s));
+  if (name === 'freies training') return false;
+  const done = s.entries.filter((e) => completedSets(e) > 0);
+  const cardio = name.includes('cardio') || (done.length > 0 && done.every((e) => ex(e.exerciseId)?.category === 'Cardio'));
+  return cardio ? done.length > 0 : done.length >= MIN_EXERCISES;
+}
+const statSessions = () => finishedSessions().filter(countsInStats).sort((a, b) => b.startDate - a.startDate);
 const statNav = (kind, title, isFirst, isLast) => {
   const b = (d, ic, label, off) => `<button class="tb" data-a="stat-nav" data-k="${kind}" data-d="${d}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic)}</button>`;
   return `<div class="tnav">${b(1, 'chevron-left', 'Zurück blättern', isFirst)}<b class="grow" aria-live="polite">${title}</b>${b(-1, 'chevron-right', 'Weiter blättern', isLast)}</div>`;
@@ -593,7 +608,7 @@ function calendarSection(fin, order) {
 const firstMonth = (fin) => startOfMonth(fin.length ? fin[fin.length - 1].startDate : Date.now());
 /// Zurück (+1) oder weiter (−1) blättern, höchstens bis zum ersten Training.
 function statMove(kind, d) {
-  const fin = finishedSessions().sort((a, b) => b.startDate - a.startDate), off = ui.statOff[kind];
+  const fin = statSessions(), off = ui.statOff[kind];
   const shown = startOfMonth(Date.now(), kind === 'month' ? -off * 3 - 2 : -off);
   if (d > 0 ? shown <= firstMonth(fin) : off === 0) return;
   ui.statOff[kind] = off + d;
@@ -601,12 +616,13 @@ function statMove(kind, d) {
   render();
 }
 function viewStats() {
-  const fin = finishedSessions().sort((a, b) => b.startDate - a.startDate);
+  const fin = statSessions();
   const weekly = periodCounts('week', 12), monthly = periodCounts('month', 12);
   const avg = weekly.reduce((a, d) => a + d.count, 0) / weekly.length;
   const wkStart = startOfWeek(Date.now()), mStart = monthly[monthly.length - 1].start;
-  // Feste Reihenfolge der Trainings (und damit der Farben) in allen Diagrammen: erst die Pläne, dann ältere Namen.
-  const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(trainName).reverse()])].filter((n) => fin.some((s) => trainName(s) === n));
+  // Reihenfolge in allen Diagrammen: erst die Trainings mit fester Farbe, dann die übrigen Pläne, dann ältere Namen.
+  const rank = (n) => { const i = Object.keys(FIXED_COLORS).indexOf(colorKey(n)); return i < 0 ? 99 : i; };
+  const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(trainName).reverse()])].filter((n) => fin.some((s) => trainName(s) === n)).sort((a, b) => rank(a) - rank(b));
   order.forEach(trainColor); // Farben in dieser Reihenfolge vergeben
   const trained = [...S.exercises].sort(byName).filter((e) => finishedEntries(S, e.id).length);
   return topbar({}) + `<h1 class="bigtitle">Statistik</h1>`
@@ -617,6 +633,7 @@ function viewStats() {
       <div class="tile"><div class="k">${icon('trophy')} Gesamt</div><div class="v num green">${fin.length}</div></div></div>`
     + bodyWeightSection()
     + calendarSection(fin, order) + weekColumns(fin, order) + monthColumns(fin, order)
+    + `<div class="group statnote"><div class="gf">Gezählt werden Trainings mit mindestens ${MIN_EXERCISES} gemachten Übungen und alle Cardio-Trainings, ohne „Freies Training“. Alle Trainings findest du im Coach.</div></div>`
     + group('Fortschritt pro Übung', trained.length ? trained.map((e) => {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;

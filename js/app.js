@@ -1571,5 +1571,26 @@ boot().catch((e) => {
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service Worker:', e));
+  const sw = navigator.serviceWorker;
+  let hadVersion = !!sw.controller, updateReady = false;
+  // Neue Version sofort zeigen, aber nie mitten in einer Eingabe oder einem offenen Training.
+  const applyUpdate = async () => {
+    const busy = ui.sheets.length || ui.dialog || ui.workoutOpen || Object.keys(ui.timers).length || document.querySelector('.dragging, .moving, .toast.undo') || document.activeElement?.matches('input, textarea, select');
+    if (!updateReady || busy || !S) return;
+    updateReady = false;
+    await store.flush();
+    location.reload();
+  };
+  sw.addEventListener('controllerchange', () => {
+    if (hadVersion) { updateReady = true; applyUpdate(); }
+    hadVersion = true; // beim allerersten Öffnen ist nichts zu erneuern
+  });
+  sw.register('sw.js').then((reg) => {
+    // Auf dem iPhone wird die App oft nur fortgesetzt statt neu geladen: auch dann nach Updates sehen.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      applyUpdate();
+      reg.update().catch(() => {});
+    });
+  }).catch((e) => console.warn('Service Worker:', e));
 }

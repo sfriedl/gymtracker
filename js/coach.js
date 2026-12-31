@@ -37,6 +37,17 @@ export function daysBetween(a, b) { return Math.round((startOfDay(b) - startOfDa
 export const completedSets = (e) => e.sets.filter((x) => x.done).length;
 export const isComplete = (e) => e.sets.length > 0 && e.sets.every((x) => x.done);
 export const sessionCompleted = (s) => s.entries.reduce((a, e) => a + completedSets(e), 0);
+/// Fortschritt getrennt nach Sätzen und Cardio-Minuten.
+export function sessionAmounts(s) {
+  const r = { sets: 0, setsTotal: 0, cardio: 0, sec: 0, secTotal: 0 };
+  for (const e of s.entries) {
+    if (e.isCardio) {
+      r.cardio += completedSets(e);
+      for (const x of e.sets) { r.secTotal += x.duration; if (x.done) r.sec += x.duration; }
+    } else { r.sets += completedSets(e); r.setsTotal += e.sets.length; }
+  }
+  return r;
+}
 export const sessionTotal = (s) => s.entries.reduce((a, e) => a + e.sets.length, 0);
 
 /// Bester Satz: höchstes Gewicht (bei Gleichstand mehr Wiederholungen), bei Zeitübungen längste Dauer,
@@ -45,6 +56,8 @@ export function bestSet(e) {
   const pool = e.sets.filter((x) => x.done);
   const list = pool.length ? pool : e.sets;
   if (!list.length) return { reps: 0, weight: 0, duration: 0 };
+  // Cardio kennt keine Sätze: es zählen alle Minuten zusammen (ältere Einträge können mehrere Sätze haben).
+  if (e.isCardio) return { ...list[0], duration: list.reduce((a, x) => a + x.duration, 0) };
   const score = (x) => {
     if (e.usesWeight && x.weight > 0) return [x.weight, e.isTimed ? x.duration : x.reps];
     if (e.isTimed) return [x.duration, 0];
@@ -186,7 +199,7 @@ function messages(r, state, sessions, now) {
   const last = sessions[sessions.length - 1];
   if (!last) {
     return [{ icon: 'hand', tint: 'orange', title: 'Willkommen!',
-      text: 'Starte dein erstes Training in einem Plan. Für jeden Satz, jeden neuen Bestwert und Wochen mit mehr Übungen als sonst bekommst du Punkte. Leg oben fest, welcher Plan wie oft pro Woche dran sein soll.' }];
+      text: 'Starte dein erstes Training in einem Plan. Für jeden Satz, jede Cardio-Übung, jeden neuen Bestwert und Wochen mit mehr Übungen als sonst bekommst du Punkte. Leg oben fest, welcher Plan wie oft pro Woche dran sein soll.' }];
   }
   const today = startOfDay(now);
   const since = daysBetween(last.startDate, now);

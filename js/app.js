@@ -4,7 +4,7 @@ import { paint, progressAt, thumbnailURL } from './figure.js';
 import * as store from './store.js';
 import * as coach from './coach.js';
 
-const { completedSets, isComplete, sessionCompleted, sessionTotal, finishedEntries, planLastTrained, startOfWeek, startOfDay, DAY, bestSet } = coach;
+const { completedSets, isComplete, sessionCompleted, sessionTotal, finishedEntries, planLastTrained, startOfWeek, startOfDay, DAY, bestSet, sessionAmounts } = coach;
 
 let S = null;     // gespeicherte Daten
 let LIB = null;   // eingebaute Übungen (Tipps + Animationen)
@@ -112,8 +112,23 @@ const activeSessions = () => S.sessions.filter((s) => !s.isFinished);
 const activeSession = () => { const list = activeSessions(); return list.find((s) => s.id === ui.workoutId) || list[0]; };
 const finishedSessions = () => S.sessions.filter((s) => s.isFinished);
 const byName = (a, b) => a.name.localeCompare(b.name, 'de');
+/// Cardio wird nur in Minuten erfasst, ohne Sätze.
+const isCardio = (e) => e?.category === 'Cardio';
+/// Sätze und Cardio-Minuten als Text, z. B. "3 / 10 Sätze · 0 / 20 min" bzw. erledigt "3 Sätze · 20 min".
+function amountText(s, { sep = ' / ', doneOnly = false } = {}) {
+  const a = sessionAmounts(s), min = (sec) => Math.floor(sec / 60), out = [];
+  if (doneOnly) {
+    if (a.sets || !a.cardio) out.push(`${a.sets} ${plural(a.sets, 'Satz', 'Sätze')}`);
+    if (a.cardio) out.push(`${min(a.sec)} min`);
+  } else {
+    if (a.setsTotal || !a.secTotal) out.push(`${a.sets}${sep}${a.setsTotal} Sätze`);
+    if (a.secTotal) out.push(`${min(a.sec)}${sep}${min(a.secTotal)} min`);
+  }
+  return out.join(' · ');
+}
 function itemSummary(item) {
   const e = ex(item.exerciseId) || {};
+  if (isCardio(e)) return durationText(item.duration, true);
   const amount = e.isTimed ? durationText(item.duration, e.usesMinutes) : `${item.reps} Wdh.`;
   let t = e.isTimed && e.usesMinutes && item.sets === 1 ? amount : `${item.sets} × ${amount}`;
   if ((e.usesWeight ?? true) && (item.weight > 0 || !e.isTimed)) t += ' · ' + kg(item.weight);
@@ -334,7 +349,7 @@ function viewPlan(v) {
   }) + `<div style="padding:12px 16px 22px;display:grid;gap:10px"><button class="btn" data-a="start" data-id="${p.id}" ${items.length ? '' : 'disabled'}>${icon('play')} Training starten</button>
       <button class="btn soft" data-a="backfill" data-id="${p.id}" ${items.length ? '' : 'disabled'}>${icon('history')} Training nachtragen</button></div>`
     + group('Übungen', (items.length ? '' : `<button class="row link" data-a="add-to-plan">${icon('circle-plus')} Übungen hinzufügen</button>`) + rows,
-      items.length ? 'Tippe auf eine Übung, um Gewicht, Sätze und Wiederholungen zu ändern.' : '');
+      items.length ? 'Tippe auf eine Übung, um Gewicht, Sätze und Wiederholungen oder Minuten zu ändern.' : '');
 }
 
 function viewPlanItem(v) {
@@ -349,8 +364,8 @@ function viewPlanItem(v) {
   return topbar({ left: backBtn(p.name), title: 'Übung bearbeiten' })
     + `<div class="group"><div class="card"><div class="row">${thumb(e, 64)}<div><div style="font-size:20px;font-weight:600">${esc(e.name || 'Übung')}</div><div class="sec">${esc([e.muscleGroup, e.category, e.isUnilateral ? 'pro Seite' : ''].filter(Boolean).join(' · '))}</div></div></div></div></div>`
     + (e.usesWeight ? group('Gewicht', `<div class="row center">${weightStepper(it.weight, 'item-weight', d, 'item-weight')}</div>`) : '')
-    + group(e.isTimed ? (e.usesMinutes ? 'Sätze & Dauer' : 'Sätze & Haltedauer') : 'Sätze & Wiederholungen',
-      `<div class="row"><span class="grow">Sätze</span>${stepper({ value: it.sets, label: 'Sätze', a: 'item-step', data: d + ' data-k="sets"', min: 1, max: 20 })}</div>` + amount)
+    + group(isCardio(e) ? 'Dauer' : e.isTimed ? (e.usesMinutes ? 'Sätze & Dauer' : 'Sätze & Haltedauer') : 'Sätze & Wiederholungen',
+      (isCardio(e) ? '' : `<div class="row"><span class="grow">Sätze</span>${stepper({ value: it.sets, label: 'Sätze', a: 'item-step', data: d + ' data-k="sets"', min: 1, max: 20 })}</div>`) + amount)
     + (e.id ? group('', `<button class="row" data-a="open-exercise" data-id="${e.id}"><span class="grow">Ausführung & Fortschritt</span><span class="chev">${icon('chevron-right')}</span></button>`) : '');
 }
 
@@ -418,9 +433,9 @@ function viewExercise(v, inSheet = false) {
       const val = (p) => (volume ? p.volume : mainValue(e, p));
       body += group('Fortschritt', (e.usesWeight && !e.isTimed ? `<div class="row">${seg([['main', 'Gewicht'], ['volume', 'Volumen']], ui.metric, 'metric')}</div>` : '')
         + `<div class="row"><div class="grow">${dayChart(pts.map((p) => ({ x: p.date, y: val(p) })), volume ? 'kg × Wdh.' : unit)}</div></div>`,
-        (volume ? 'Volumen = Summe aus Gewicht × Wiederholungen aller erledigten Sätze.' : `${lname} im besten Satz pro Training.`) + (coach.daysBetween(pts[0].date, pts[pts.length - 1].date) > 34 ? ' Wische im Diagramm nach rechts für ältere Trainings.' : ''));
-      body += group('Verlauf', [...pts].reverse().map((p) => `<div class="row"><span class="grow">${dShort.format(p.date)}<div class="sub">${p.sets} ${plural(p.sets, 'Satz', 'Sätze')}: ${esc(p.en.sets.filter((x) => x.done).map((x) => shortSet(p.en, x)).join(' · '))}</div></span><span class="sec num" title="Bester Satz">${esc(setText(p.en, p.en.best))}</span></div>`).join(''),
-        'Rechts steht jeweils der beste Satz.');
+        (volume ? 'Volumen = Summe aus Gewicht × Wiederholungen aller erledigten Sätze.' : isCardio(e) ? 'Minuten pro Training.' : `${lname} im besten Satz pro Training.`) + (coach.daysBetween(pts[0].date, pts[pts.length - 1].date) > 34 ? ' Wische im Diagramm nach rechts für ältere Trainings.' : ''));
+      body += group('Verlauf', [...pts].reverse().map((p) => `<div class="row"><span class="grow">${dShort.format(p.date)}${p.en.isCardio ? '' : `<div class="sub">${p.sets} ${plural(p.sets, 'Satz', 'Sätze')}: ${esc(p.en.sets.filter((x) => x.done).map((x) => shortSet(p.en, x)).join(' · '))}</div>`}</span><span class="sec num"${p.en.isCardio ? '' : ' title="Bester Satz"'}>${esc(setText(p.en, p.en.best))}</span></div>`).join(''),
+        isCardio(e) ? '' : 'Rechts steht jeweils der beste Satz.');
     }
   }
   const bar = inSheet ? '' : topbar({ left: backBtn(), title: esc(e.name), right: textBtn('Bearbeiten', 'edit-exercise', false, `data-id="${e.id}"`) });
@@ -466,7 +481,7 @@ function viewCoach() {
     const all = [...r.scores].reverse(), shown = ui.allScores ? all : all.slice(0, 8);
     lastPts = group('Letzte Trainings und Punkte', shown.map((p) => {
       const s = session(p.id);
-      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${durationString((s.endDate || s.startDate) - s.startDate)} · ${p.sets} ${plural(p.sets, 'Satz', 'Sätze')}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
+      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${durationString((s.endDate || s.startDate) - s.startDate)} · ${amountText(s, { doneOnly: true })}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
     }).join('')
       + (all.length > 8 ? `<button class="row link" data-a="all-scores">${ui.allScores ? 'Weniger anzeigen' : `Alle ${all.length} Trainings anzeigen`}</button>` : '')
       + (r.aboveUsualWeekStarts.length ? lab('Wochen mit mehr Übungen als sonst', `${r.aboveUsualWeekStarts.length}× · +${r.weekBonusPoints}`) : ''));
@@ -698,10 +713,11 @@ function viewStats() {
 function viewSession(v) {
   const s = session(v.id);
   if (!s) { pop(); return ''; }
+  const am = sessionAmounts(s);
   const volume = s.entries.reduce((a, e) => a + (e.isTimed ? 0 : e.sets.filter((x) => x.done).reduce((b, x) => b + x.reps * x.weight, 0)), 0);
   return topbar({ left: backBtn(ui.tab === 'coach' ? 'Coach' : 'Statistik'), title: esc(s.planName), right: textBtn('Bearbeiten', 'edit-session', false, `data-id="${s.id}"`) + iconBtn('trash-2', 'delete-session', 'Training löschen', `data-id="${s.id}"`) })
-    + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + lab('Dauer', durationString((s.endDate || Date.now()) - s.startDate)) + lab('Sätze', `${sessionCompleted(s)} / ${sessionTotal(s)}`) + lab('Volumen', kg(volume)))
-    + group('Übungen', sortedEntries(s).map((e) => `<div class="row thumbrow">${thumb(ex(e.exerciseId) || { category: '' }, 40)}<span class="grow">${esc(e.exerciseName)}<div class="sub">${completedSets(e)}/${e.sets.length} Sätze · bester ${esc(targetText(e))}</div>${completedSets(e) ? `<div class="sub num">${esc(e.sets.filter((x) => x.done).map((x) => shortSet(e, x)).join(' · '))}</div>` : ''}</span>${isComplete(e) ? `<span class="green">${icon('circle-check')}</span>` : ''}</div>`).join(''));
+    + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + lab('Dauer', durationString((s.endDate || Date.now()) - s.startDate)) + (am.setsTotal || !am.secTotal ? lab('Sätze', `${am.sets} / ${am.setsTotal}`) + lab('Volumen', kg(volume)) : '') + (am.secTotal ? lab('Cardio', durationText(am.sec, true)) : ''))
+    + group('Übungen', sortedEntries(s).map((e) => `<div class="row thumbrow">${thumb(ex(e.exerciseId) || { category: '' }, 40)}<span class="grow">${esc(e.exerciseName)}<div class="sub">${e.isCardio ? (completedSets(e) ? esc(targetText(e)) : 'nicht gemacht') : `${completedSets(e)}/${e.sets.length} Sätze · bester ${esc(targetText(e))}`}</div>${completedSets(e) && !e.isCardio ? `<div class="sub num">${esc(e.sets.filter((x) => x.done).map((x) => shortSet(e, x)).join(' · '))}</div>` : ''}</span>${isComplete(e) ? `<span class="green">${icon('circle-check')}</span>` : ''}</div>`).join(''));
 }
 function viewWeights() {
   const entries = [...S.bodyWeights].sort((a, b) => b.date - a.date);
@@ -718,7 +734,7 @@ function viewWeights() {
 function workoutSwitcher(current) {
   const list = activeSessions();
   if (list.length < 2) return '';
-  return `<div class="wswitch" role="tablist" aria-label="Laufende Trainings">${list.map((s) => `<button role="tab" aria-selected="${s === current}" class="${s === current ? 'on' : ''}" data-a="switch-workout" data-id="${s.id}"><b>${esc(s.planName)}</b><span class="num">${sessionCompleted(s)}/${sessionTotal(s)} Sätze</span></button>`).join('')}</div>`;
+  return `<div class="wswitch" role="tablist" aria-label="Laufende Trainings">${list.map((s) => `<button role="tab" aria-selected="${s === current}" class="${s === current ? 'on' : ''}" data-a="switch-workout" data-id="${s.id}"><b>${esc(s.planName)}</b><span class="num">${amountText(s, { sep: '/' })}</span></button>`).join('')}</div>`;
 }
 function workoutSheet() {
   const s = activeSession();
@@ -738,11 +754,11 @@ function workoutSheet() {
         ? `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="kürzer">${icon('minus')}</button><span class="num">${durationText(x.duration, en.usesMinutes)}</span><button class="sb" data-a="set-step" ${di} data-d="1" aria-label="länger">${icon('plus')}</button></div>`
         : `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="weniger Wiederholungen">${icon('minus')}</button><span class="num">${x.reps}</span><button class="sb" data-a="set-step" ${di} data-d="1" aria-label="mehr Wiederholungen">${icon('plus')}</button></div>`;
       const weight = en.usesWeight ? `<label class="kgin"><input inputmode="decimal" value="${esc(nf2.format(x.weight))}" data-f="set-weight" ${di} aria-label="Gewicht Satz ${n}${x.side ? ' ' + x.side : ''}"><span class="sec">kg</span></label>` : '';
-      const label = x.side ? (x.side === 'L' ? `<b>${n}</b> L` : 'R') : `<b>${n}</b>`;
-      return `<div class="setrow ${en.usesWeight ? '' : 'nw'} ${x.side ? 'side' : ''} ${x.side === 'R' ? 'r' : ''}"><span class="sl">${label}</span>${amount}${weight}
-        <button class="set ${x.done ? 'done' : ''} ${x.side ? 'small' : ''}" data-a="toggle-set" ${di} aria-label="Satz ${n}${x.side ? ' ' + (x.side === 'L' ? 'links' : 'rechts') : ''}, ${x.done ? 'erledigt' : 'offen'}">${x.done ? icon('check') : (x.side || n)}</button></div>`;
+      const label = en.isCardio ? '' : x.side ? (x.side === 'L' ? `<b>${n}</b> L` : 'R') : `<b>${n}</b>`;
+      return `<div class="setrow ${en.isCardio ? 'cardio' : en.usesWeight ? '' : 'nw'} ${x.side ? 'side' : ''} ${x.side === 'R' ? 'r' : ''}"><span class="sl">${label}</span>${amount}${weight}
+        <button class="set ${x.done ? 'done' : ''} ${x.side ? 'small' : ''}" data-a="toggle-set" ${di} aria-label="${en.isCardio ? esc(en.exerciseName) : `Satz ${n}${x.side ? ' ' + (x.side === 'L' ? 'links' : 'rechts') : ''}`}, ${x.done ? 'erledigt' : 'offen'}">${x.done || en.isCardio ? icon('check') : (x.side || n)}</button></div>`;
     }).join('');
-    const head = `<div class="setrow hdr ${en.usesWeight ? '' : 'nw'}"><span class="sl">Satz</span><span>${en.isTimed ? 'Dauer' : 'Wdh.'}</span>${en.usesWeight ? '<span>Gewicht</span>' : ''}<span></span></div>`;
+    const head = en.isCardio ? '' : `<div class="setrow hdr ${en.usesWeight ? '' : 'nw'}"><span class="sl">Satz</span><span>${en.isTimed ? 'Dauer' : 'Wdh.'}</span>${en.usesWeight ? '<span>Gewicht</span>' : ''}<span></span></div>`;
     let timer = '';
     if (en.isTimed && !full) {
       const end = ui.timers[en.id];
@@ -750,7 +766,7 @@ function workoutSheet() {
       timer = end ? `<div class="countdown" data-countdown="${en.id}">${progressBar(end - Date.now(), ui.timerTotal[en.id] || 1)}<b>${clock(end - Date.now() + 999)}</b><button data-a="timer-stop" ${d} aria-label="Timer stoppen">${icon('circle-stop')}</button></div>`
         : `<button class="timerbtn" data-a="timer-start" ${d}>${icon('timer')} ${en.usesMinutes ? 'Timer starten · ' : 'Halten starten · '}${durationText(next.duration, en.usesMinutes)}${next.side ? ' · ' + (next.side === 'L' ? 'links' : 'rechts') : ''}</button>`;
     }
-    const setsWord = uni ? `${c} / ${en.sets.length} Seiten-Sätze` : `${c} / ${en.sets.length} Sätze`;
+    const setsWord = en.isCardio ? (full ? 'erledigt' : 'offen') : uni ? `${c} / ${en.sets.length} Seiten-Sätze` : `${c} / ${en.sets.length} Sätze`;
     return `<section class="group"><div class="card entry">
       <div class="hd">${thumb(e || { category: '', muscleGroup: '' }, 52)}<span class="grow"><b>${esc(en.exerciseName)}</b><div class="small num ${full ? 'green' : 'sec'}" style="font-size:15px">${setsWord}${uni ? ' · L/R' : ''}</div></span>
         ${full ? `<span class="green">${icon('badge-check', '')}</span>` : ''}
@@ -758,7 +774,7 @@ function workoutSheet() {
         ${iconBtn('ellipsis', 'entry-menu', 'Optionen', d)}</div>
       ${timer}
       <div class="sets">${head}${rows}</div>
-      <button class="addset" data-a="add-set" ${d}>${icon('plus')} Satz hinzufügen</button>
+      ${en.isCardio ? '' : `<button class="addset" data-a="add-set" ${d}>${icon('plus')} Satz hinzufügen</button>`}
     </div></section>`;
   }).join('');
   const fresh = ui.workoutFresh; ui.workoutFresh = false;
@@ -767,7 +783,7 @@ function workoutSheet() {
     <div class="body">
       ${workoutSwitcher(s)}
       <section class="group"><div class="card" style="padding:14px 16px;display:grid;gap:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num">${done} / ${total} Sätze</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num">${amountText(s)}</span></div>
         ${progressBar(done, Math.max(total, 1), total > 0 && done === total)}</div></section>
       ${entries}
       ${group('', `<button class="row link" data-a="add-to-session">${icon('plus')} Übung hinzufügen</button>`)}
@@ -804,11 +820,11 @@ function editSheet(sh) {
         <button class="row link" data-a="new-category">${icon('tag')} Neue Art anlegen</button>
         <label class="row"><span class="grow">Muskelgruppe</span><select class="field" data-f="ed-group">${MUSCLE_GROUPS.map((x) => `<option ${x === d.muscleGroup ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`,
       'Die Art ist wie ein Tag, z. B. Hüft-Stabi oder Allgemein. Danach sind die Übungen sortiert, innerhalb einer Art nach Muskelgruppe.')
-    + group('Erfassung', `<div class="row"><span class="grow">Mit Gewicht</span>${toggle(d.usesWeight, 'ed-weight', 'Mit Gewicht')}</div>
+    + (isCardio(d) ? group('Erfassung', `<div class="row"><span class="grow">Dauer</span><span class="sec">nur Minuten</span></div>`, 'Cardio wird ohne Sätze erfasst: Du trägst nur die Minuten ein und bekommst im Training einen Timer.') : group('Erfassung', `<div class="row"><span class="grow">Mit Gewicht</span>${toggle(d.usesWeight, 'ed-weight', 'Mit Gewicht')}</div>
         <div class="row"><span class="grow">Einseitig (links und rechts)</span>${toggle(d.isUnilateral, 'ed-uni', 'Einseitig')}</div>
         <div class="row"><span class="grow">Zeitbasiert</span>${toggle(d.isTimed, 'ed-timed', 'Zeitbasiert')}</div>
         ${d.isTimed ? `<div class="row">${seg([['s', 'Sekunden'], ['m', 'Minuten']], d.usesMinutes ? 'm' : 's', 'ed-unit')}</div>` : ''}`,
-      'Einseitige Übungen haben im Training pro Satz einen Kreis für links und einen für rechts. Bei zeitbasierten Übungen trägst du eine Dauer statt Wiederholungen ein – Sekunden z. B. für Planks, Minuten für Cardio – und bekommst im Training einen Timer.');
+      'Einseitige Übungen haben im Training pro Satz einen Kreis für links und einen für rechts. Bei zeitbasierten Übungen trägst du eine Dauer statt Wiederholungen ein – Sekunden z. B. für Planks, Minuten für längere Übungen – und bekommst im Training einen Timer.'));
   if (!d.image && !g) c += group('Symbol', `<div class="symgrid">${[...SYMBOLS.map(([name]) => name), ...Object.keys(LIB.symbols || {})].map((name) => `<button class="${(figureSymbol(d.symbolName) || figureSymbol(name) ? d.symbolName === name : symbolIcon(d.symbolName) === symbolIcon(name)) ? 'on' : ''}" data-a="ed-symbol" data-v="${name}" aria-label="Symbol">${thumbSym(name, d, 52)}</button>`).join('')}</div>`);
   c += group('Notizen', `<div class="row"><textarea class="field" data-f="ed-notes" rows="3" placeholder="z. B. Sitzeinstellung 4, enger Griff">${esc(d.notes)}</textarea></div>`);
   if (sh.id) c += group('', `<button class="row danger center" data-a="delete-exercise" data-id="${sh.id}">Übung löschen</button>`);
@@ -822,7 +838,7 @@ function guideSheet(sh) {
 }
 function rulesSheet() {
   const R = coach.RULES;
-  return sheetFrame(group('', lab('Pro abgehaktem Satz', `+${R.pointsPerSet}`) + lab('Alle Sätze geschafft', `+${R.completeBonus}`) + lab('Neuer Bestwert pro Übung', `+${R.recordBonus}`) + lab('Mehr Übungen als sonst (pro Woche)', `+${R.moreThanUsualBonus}`),
+  return sheetFrame(group('', lab('Pro abgehaktem Satz oder Cardio-Übung', `+${R.pointsPerSet}`) + lab('Alles geschafft', `+${R.completeBonus}`) + lab('Neuer Bestwert pro Übung', `+${R.recordBonus}`) + lab('Mehr Übungen als sonst (pro Woche)', `+${R.moreThanUsualBonus}`),
     'Ein Bestwert zählt, wenn du bei einer Übung mehr schaffst als je zuvor: mehr Gewicht, bei Übungen ohne Gewicht mehr Wiederholungen, bei Zeitübungen eine längere Dauer.<br><br>„Mehr als sonst“: In dieser Woche machst du mehr Übungen als im Schnitt deiner Trainingswochen in den 4 Wochen davor.'),
   { title: 'So gibt es Punkte', right: textBtn('Fertig', 'close', true), half: true });
 }
@@ -834,7 +850,7 @@ function summarySheet(sh) {
   const levelUp = after.level.number > before.level.number;
   let c = `<div class="hero">${icon(levelUp ? 'star' : 'party-popper')}<div class="pts num">+${gained} Punkte</div>${score ? `<div class="sec">${esc(coach.cheer(score))}</div>` : ''}${levelUp ? `<b class="accent">Level ${after.level.number}: ${esc(after.level.name)}!</b>` : ''}</div>`;
   if (score) {
-    c += group('Punkte', lab(`${score.sets} Sätze`, `+${score.setPoints}`) + (score.allDone ? lab('Alles geschafft', `+${score.completePoints}`) : '')
+    c += group('Punkte', lab(amountText(session(sh.id), { doneOnly: true }), `+${score.setPoints}`) + (score.allDone ? lab('Alles geschafft', `+${score.completePoints}`) : '')
       + (score.records.length ? lab(`${score.records.length} ${plural(score.records.length, 'Bestwert', 'Bestwerte')}`, `+${score.recordPoints}`) : '')
       + (weekBonus > 0 ? lab('Mehr Übungen als sonst 💪', `+${weekBonus}`) : ''));
     if (score.records.length) c += group('Neue Bestwerte', score.records.map((n) => `<div class="row green">${icon('circle-arrow-up')} ${esc(n)}</div>`).join(''));
@@ -851,7 +867,7 @@ function localDT(t) { const d = new Date(t); return isoDay(t) + 'T' + String(d.g
 function dateTimeSheet(sh, title, okLabel, okAction) {
   return sheetFrame(group('', `<label class="row"><span class="grow">Wann</span><input type="datetime-local" class="field" style="width:auto;text-align:right" data-f="dt-start" value="${sh.start}" max="${localDT(Date.now())}"></label>
     <div class="row"><span class="grow">Dauer</span>${stepper({ value: sh.minutes, label: 'Dauer', a: 'dt-step', data: '', min: 5, max: 240, unit: 'min' })}</div>`,
-    sh.type === 'backfill' ? 'Danach hakst du wie gewohnt die Sätze ab und speicherst das Training. Es zählt für den gewählten Tag.' : ''),
+    sh.type === 'backfill' ? 'Danach hakst du wie gewohnt alles ab und speicherst das Training. Es zählt für den gewählten Tag.' : ''),
   { left: textBtn('Abbrechen', 'close'), title, right: textBtn(okLabel, okAction, true), half: true });
 }
 function isoDay(t) { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
@@ -907,7 +923,7 @@ function render(resetScroll = false) {
   let html = `<main class="screen">${VIEWS[v.v](v)}</main>`;
   if (showRun) {
     html += `<div class="runbars">${running.map((r) => `<button class="runbar" data-a="open-workout" data-id="${r.id}" aria-label="Laufendes Training ${esc(r.planName)} öffnen"><span class="dot">${icon('dumbbell')}</span><span class="grow"><b style="font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${running.length > 1 ? '' : 'Training läuft · '}${esc(r.planName)}</b>
-      <span class="small sec num">${r.plannedDuration > 0 ? 'Nachgetragen · ' + dDM.format(r.startDate) : `<span data-elapsed="${r.startDate}">${clock(Date.now() - r.startDate)}</span>`} · ${sessionCompleted(r)}/${sessionTotal(r)} Sätze</span></span><span class="sec">${icon('chevron-up')}</span></button>`).join('')}</div>`;
+      <span class="small sec num">${r.plannedDuration > 0 ? 'Nachgetragen · ' + dDM.format(r.startDate) : `<span data-elapsed="${r.startDate}">${clock(Date.now() - r.startDate)}</span>`} · ${amountText(r, { sep: '/' })}</span></span><span class="sec">${icon('chevron-up')}</span></button>`).join('')}</div>`;
   }
   html += `<nav class="tabbar">${TABS.map(([id, label, ic]) => `<button class="${ui.tab === id ? 'on' : ''}" data-a="tab" data-v="${id}" aria-current="${ui.tab === id}">${icon(ic)}${label}</button>`).join('')}</nav>`;
   if (ui.workoutOpen && active) html += workoutSheet();
@@ -1022,6 +1038,7 @@ function addToPlan(p, ids) {
     if (last) { item.weight = last.best.weight; item.reps = last.best.reps; item.duration = last.best.duration; }
     else if (t) { item.reps = t.reps; item.duration = t.duration; item.sets = t.sets; }
     else if (e.usesMinutes) { item.sets = 1; item.duration = 1200; }
+    if (isCardio(e)) item.sets = 1;
     p.items.push(item);
   }
   save();
@@ -1033,7 +1050,7 @@ function addToSession(s, ids) {
     const last = lastValues(e)?.best;
     const base = { reps: last?.reps ?? libFor(e.guideKey)?.reps ?? 10, weight: last?.weight ?? 0, duration: last?.duration ?? libFor(e.guideKey)?.duration ?? (e.usesMinutes ? 1200 : 30) };
     s.entries.push({
-      id: store.uid(), order: order++, exerciseName: e.name, ...base, sets: makeSets(3, base, e.isUnilateral),
+      id: store.uid(), order: order++, exerciseName: e.name, ...base, sets: makeSets(isCardio(e) ? 1 : 3, base, e.isUnilateral), isCardio: isCardio(e),
       isTimed: e.isTimed, usesMinutes: e.usesMinutes, usesWeight: e.usesWeight, isUnilateral: !!e.isUnilateral, exerciseId: e.id,
     });
   }
@@ -1061,7 +1078,7 @@ function startWorkout(p, backfill = null, again = false) {
   sortedItems(p).forEach((it, i) => {
     const e = ex(it.exerciseId) || {};
     const base = { reps: it.reps, weight: it.weight, duration: it.duration };
-    s.entries.push({ id: store.uid(), order: i, exerciseName: e.name || 'Übung', ...base, sets: makeSets(it.sets, base, !!e.isUnilateral),
+    s.entries.push({ id: store.uid(), order: i, exerciseName: e.name || 'Übung', ...base, sets: makeSets(isCardio(e) ? 1 : it.sets, base, !!e.isUnilateral), isCardio: isCardio(e),
       isTimed: !!e.isTimed, usesMinutes: !!e.usesMinutes, usesWeight: e.usesWeight ?? true, isUnilateral: !!e.isUnilateral, exerciseId: it.exerciseId });
   });
   S.sessions.push(s); save();
@@ -1093,7 +1110,7 @@ function finishWorkout() {
     S.sessions = S.sessions.filter((x) => x.id !== s.id); clearTimers(s); ui.workoutOpen = false; save();
   } });
   acts.push({ label: 'Weiter trainieren', role: 'cancel' });
-  actionSheet(activeSessions().length > 1 ? `„${s.planName}“ beenden?` : 'Training beenden?', `${sessionCompleted(s)} von ${sessionTotal(s)} Sätzen erledigt.`, acts);
+  actionSheet(activeSessions().length > 1 ? `„${s.planName}“ beenden?` : 'Training beenden?', `${amountText(s)} erledigt.`, acts);
 }
 function openEdit(id, onSave) {
   const e = id ? ex(id) : null;
@@ -1107,6 +1124,7 @@ function saveEdit(sh) {
   if (!e) { e = { id: store.uid(), createdAt: Date.now(), guideKey: '' }; S.exercises.push(e); }
   Object.assign(e, { name, muscleGroup: d.muscleGroup, category: d.category, symbolName: d.symbolName, image: d.image, notes: d.notes, isTimed: d.isTimed, usesMinutes: d.isTimed && d.usesMinutes, usesWeight: d.usesWeight, isUnilateral: !!d.isUnilateral });
   for (const s of S.sessions) for (const en of s.entries) if (en.exerciseId === e.id) en.exerciseName = name;
+  store.syncCardio(S);
   save();
   ui.sheets.pop();
   sh.onSave?.(e);

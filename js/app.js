@@ -744,46 +744,79 @@ function bindPlanRows(list, p) {
     g.raf = requestAnimationFrame(autoScroll);
   };
 
+  // Wischen: mit dem Finger über Touch-Ereignisse (wie in der Statistik; mit Pointer-Ereignissen bewegte sich auf dem iPhone nichts), sonst mit der Maus.
+  const swipeStart = (el, x, y, id) => {
+    const wasOpen = openSwipe === el, closing = !!openSwipe;
+    if (closing && !wasOpen) closeSwipe();
+    g = { kind: 'swipe', id, el, row: el.querySelector('.row'), x, y, base: wasOpen ? -SWIPE_W : 0, dx: 0, on: false, closing };
+  };
+  /// Liefert true, solange seitlich gewischt wird.
+  const swipeMove = (cx, cy) => {
+    const mx = cx - g.x, my = cy - g.y;
+    if (!g.on) {
+      if (Math.hypot(mx, my) <= 6) return false;
+      if (Math.abs(mx) <= Math.abs(my)) { if (g.closing) closeSwipe(); g = null; return false; }
+      g.on = true; g.el.classList.add('moving');
+    }
+    const x = Math.min(0, g.base + mx);
+    g.dx = x < -SWIPE_W ? -SWIPE_W + (x + SWIPE_W) / 4 : x; // hinter „Löschen“ wird es zäh
+    g.row.style.transform = `translateX(${g.dx}px)`;
+    return true;
+  };
+  const swipeEnd = (ev, cancelled) => {
+    const s = g; g = null;
+    s.el.classList.remove('moving');
+    if (s.on || s.closing) quietUntil = ev.timeStamp + 400;
+    openSwipe = s.el;
+    if (s.on && !cancelled && s.dx < -SWIPE_W / 3) {
+      s.el.classList.add('open'); s.row.style.transform = `translateX(${-SWIPE_W}px)`;
+    } else closeSwipe();
+  };
+
+  let delTouch = null; // Finger liegt auf „Löschen“
+  list.addEventListener('touchstart', (ev) => {
+    delTouch = null;
+    if (g?.kind === 'drag') return;
+    if (ev.touches.length !== 1) { if (g) swipeEnd(ev, true); return; }
+    const t = ev.touches[0], el = ev.target.closest('.swipe'), del = ev.target.closest('.swdel');
+    if (del) delTouch = { del, x: t.clientX, y: t.clientY };
+    else if (el) swipeStart(el, t.clientX, t.clientY, 'touch');
+  }, { passive: true });
+  // Nicht passiv: Sobald klar ist, dass seitlich gewischt wird, darf das iPhone nicht zusätzlich scrollen.
+  list.addEventListener('touchmove', (ev) => {
+    const t = ev.touches[0];
+    if (delTouch && Math.hypot(t.clientX - delTouch.x, t.clientY - delTouch.y) > 12) delTouch = null;
+    if (g?.id === 'touch' && swipeMove(t.clientX, t.clientY) && ev.cancelable) ev.preventDefault();
+  }, { passive: false });
+  list.addEventListener('touchend', (ev) => {
+    if (delTouch) { const { del } = delTouch; delTouch = null; quietUntil = 0; ev.preventDefault(); del.click(); }
+    else if (g?.id === 'touch') swipeEnd(ev, false);
+  });
+  list.addEventListener('touchcancel', (ev) => { delTouch = null; if (g?.id === 'touch') swipeEnd(ev, true); });
+
   list.addEventListener('pointerdown', (ev) => {
     quietUntil = 0;
     if (g || !ev.isPrimary || ev.button || ev.target.closest('.swdel')) return;
     const el = ev.target.closest('.swipe');
     if (!el) return;
-    const wasOpen = openSwipe === el, closing = !!openSwipe;
-    if (closing && !wasOpen) closeSwipe();
-    if (ev.target.closest('.grip') && !closing) { ev.preventDefault(); el.setPointerCapture(ev.pointerId); startDrag(el, ev); return; }
-    g = { kind: 'swipe', id: ev.pointerId, el, row: el.querySelector('.row'), x: ev.clientX, y: ev.clientY, base: wasOpen ? -SWIPE_W : 0, dx: 0, on: false, closing };
+    if (ev.target.closest('.grip') && !openSwipe) { ev.preventDefault(); el.setPointerCapture(ev.pointerId); startDrag(el, ev); }
+    else if (ev.pointerType !== 'touch') swipeStart(el, ev.clientX, ev.clientY, ev.pointerId);
   });
   list.addEventListener('pointermove', (ev) => {
-    if (!g || ev.pointerId !== g.id) return;
+    if (ev.pointerId !== g?.id) return;
     if (g.kind === 'drag') { g.y = ev.clientY; place(); return; }
-    const mx = ev.clientX - g.x, my = ev.clientY - g.y;
-    if (!g.on) {
-      if (Math.hypot(mx, my) < 8) return;
-      if (Math.abs(mx) <= Math.abs(my)) { if (g.closing) closeSwipe(); g = null; return; }
-      g.on = true; g.el.setPointerCapture(ev.pointerId); g.el.classList.add('moving');
-    }
-    const x = Math.min(0, g.base + mx);
-    g.dx = x < -SWIPE_W ? -SWIPE_W + (x + SWIPE_W) / 4 : x; // hinter „Löschen“ wird es zäh
-    g.row.style.transform = `translateX(${g.dx}px)`;
+    if (swipeMove(ev.clientX, ev.clientY) && !g.el.hasPointerCapture(ev.pointerId)) g.el.setPointerCapture(ev.pointerId);
   });
   const finish = (ev, cancelled) => {
-    if (!g || ev.pointerId !== g.id) return;
+    if (ev.pointerId !== g?.id) return;
+    if (g.kind === 'swipe') { swipeEnd(ev, cancelled); return; }
     const s = g; g = null;
-    if (s.kind === 'drag') {
-      cancelAnimationFrame(s.raf);
-      if (!list.isConnected) return;
-      if (cancelled || !moveItem(p, s.i, s.to)) {
-        rows.forEach((r) => { r.style.transform = ''; });
-        s.el.classList.remove('dragging'); list.classList.remove('sorting');
-      } else render();
-      return;
-    }
-    s.el.classList.remove('moving');
-    if (s.on || s.closing) quietUntil = ev.timeStamp + 400;
-    if (s.on && !cancelled && s.dx < -SWIPE_W / 2) {
-      openSwipe = s.el; s.el.classList.add('open'); s.row.style.transform = `translateX(${-SWIPE_W}px)`;
-    } else { openSwipe = s.el; closeSwipe(); }
+    cancelAnimationFrame(s.raf);
+    if (!list.isConnected) return;
+    if (cancelled || !moveItem(p, s.i, s.to)) {
+      rows.forEach((r) => { r.style.transform = ''; });
+      s.el.classList.remove('dragging'); list.classList.remove('sorting');
+    } else render();
   };
   list.addEventListener('pointerup', (ev) => finish(ev, false));
   list.addEventListener('pointercancel', (ev) => finish(ev, true));

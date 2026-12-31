@@ -616,7 +616,7 @@ function viewStats() {
       <div class="tile"><div class="k">${icon('trending-up')} Ø pro Woche</div><div class="v num accent">${nf1f.format(avg)}</div></div>
       <div class="tile"><div class="k">${icon('trophy')} Gesamt</div><div class="v num green">${fin.length}</div></div></div>`
     + bodyWeightSection()
-    + weekColumns(fin, order) + monthColumns(fin, order) + calendarSection(fin, order)
+    + calendarSection(fin, order) + weekColumns(fin, order) + monthColumns(fin, order)
     + group('Fortschritt pro Übung', trained.length ? trained.map((e) => {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;

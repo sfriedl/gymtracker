@@ -348,4 +348,4 @@ textarea.field { resize: vertical; min-height: 64px; }
 .grade { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .grade span { flex: 1; min-width: 0; font-size: 15px; }
 .grade small { display: block; font-size: 13px; color: var(--sec); }
-.grade input { width: 92px; border: 0; border-radius: 8px; background: var(--fill); padding: 9px 6px; text-align: center; font-weight: 600; font-size: 16px; }
+.grade select { width: 92px; color: var(--ink); text-align-last: center; border: 0; border-radius: 8px; background: var(--fill); padding: 9px 6px; text-align: center; font-weight: 600; font-size: 16px; }

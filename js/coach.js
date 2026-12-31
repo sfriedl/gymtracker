@@ -72,7 +72,7 @@ export function bestSet(e) {
   });
 }
 export function progressValue(e) {
-  if (e.isClimb) return 0; // Schwierigkeitsgrade sind freier Text und nicht vergleichbar: kein Bestwert
+  if (e.isClimb) return 0; // Schwierigkeitsgrade geben keinen Bestwert
   const b = bestSet(e);
   if (e.usesWeight && b.weight > 0) return b.weight;
   if (e.isTimed) return e.usesMinutes ? b.duration / 60 : b.duration;

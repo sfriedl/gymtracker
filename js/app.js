@@ -115,8 +115,9 @@ const finishedSessions = () => S.sessions.filter((s) => s.isFinished);
 const byName = (a, b) => a.name.localeCompare(b.name, 'de');
 /// Cardio wird nur in Minuten erfasst, ohne Sätze.
 const isCardio = (e) => e?.category === 'Cardio';
-/// Klettern wird nur abgehakt, ohne Sätze und Zeit; dazu freiwillig der höchste geschaffte Schwierigkeitsgrad als freier Text.
+/// Klettern wird nur abgehakt, ohne Sätze und Zeit; dazu freiwillig der höchste geschaffte Schwierigkeitsgrad nach UIAA.
 const isClimb = (e) => e?.category === 'Klettern';
+const UIAA = ['1', '2', ...[3, 4, 5, 6, 7, 8, 9, 10, 11].flatMap((n) => [`${n}-`, `${n}`, `${n}+`]), '12-', '12'];
 const gradeText = (x) => (x.grade ? `bis ${x.grade}` : 'geklettert');
 /// Ein Training, das nur aus Klettern besteht: Uhr und Dauer sind dort nicht wichtig.
 const isClimbSession = (s) => s.entries.length > 0 && s.entries.every((e) => e.isClimb);
@@ -443,7 +444,7 @@ function viewExercise(v, inSheet = false) {
     if (!list.length) body += group('', empty('trending-up', 'Noch keine Daten', 'Sobald du Klettern in einem Training abhakst, siehst du es hier.'));
     else body += `<div class="tiles"><div class="tile"><div class="k">${icon('calendar')} Klettertage</div><div class="v num t-blue">${new Set(list.map((en) => startOfDay(en.date))).size}</div></div>
         <div class="tile"><div class="k">${icon('trending-up')} Zuletzt</div><div class="v num accent">${last ? esc(last.best.grade) : '–'}</div></div></div>`
-      + group('Verlauf', list.map((en) => `<div class="row"><span class="grow">${dShort.format(en.date)}</span><span class="sec">${esc(gradeText(en.best))}</span></div>`).join(''), 'Rechts steht der höchste geschaffte Schwierigkeitsgrad.');
+      + group('Verlauf', list.map((en) => `<div class="row"><span class="grow">${dShort.format(en.date)}</span><span class="sec">${esc(gradeText(en.best))}</span></div>`).join(''), 'Rechts steht der höchste geschaffte Schwierigkeitsgrad (UIAA).');
   } else if (ui.detailTab === 'guide') {
     if (g) body += guideSections(g);
     if (e.notes) body += group('Meine Notizen', `<div class="row" style="white-space:pre-wrap">${esc(e.notes)}</div>`);
@@ -932,7 +933,7 @@ function workoutSheet() {
     const rows = en.sets.map((x, i) => {
       if (!x.side || x.side === 'L') n++;
       const di = `${d} data-i="${i}"`;
-      if (en.isClimb) return `<div class="setrow cardio"><label class="grade"><span>Höchster Grad <small>(freiwillig)</small></span><input value="${esc(x.grade || '')}" data-f="set-grade" ${di} placeholder="z. B. 6b" maxlength="12" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></label>
+      if (en.isClimb) return `<div class="setrow cardio"><label class="grade"><span>Höchster Grad <small>UIAA, freiwillig</small></span><select data-f="set-grade" ${di} aria-label="Höchster Grad nach UIAA"><option value="">–</option>${UIAA.map((g) => `<option ${g === x.grade ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
         <button class="set ${x.done ? 'done' : ''}" data-a="toggle-set" ${di} aria-label="${esc(en.exerciseName)}, ${x.done ? 'erledigt' : 'offen'}">${icon('check')}</button></div>`;
       const amount = en.isTimed
         ? `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="kürzer">${icon('minus')}</button>${en.isCardio ? minutesField(x.duration, 'set-min', di) : `<span class="num">${durationText(x.duration, en.usesMinutes)}</span>`}<button class="sb" data-a="set-step" ${di} data-d="1" aria-label="länger">${icon('plus')}</button></div>`
@@ -1565,7 +1566,7 @@ app.addEventListener('input', (ev) => {
     if (target && n >= 1) { target.duration = Math.min(240, n) * 60; save(); }
   } else if (f === 'set-grade') {
     const x = findEntry(el.dataset.id)?.sets[+el.dataset.i];
-    if (x) { x.grade = el.value.trim(); save(); }
+    if (x) { x.grade = el.value; save(); }
   } else if (f === 'search') {
     ui.search = el.value;
     const list = filterExercises(ui.search);
@@ -1580,6 +1581,7 @@ app.addEventListener('input', (ev) => {
 app.addEventListener('change', async (ev) => {
   const el = ev.target, f = el.dataset.f;
   const sh = topSheet();
+  if (f === 'set-grade') return; // schon gespeichert; nicht neu zeichnen, sonst geht ein gleichzeitiger Tipp auf den Haken verloren
   if (f === 'ed-category') sh.draft.category = el.value;
   else if (f === 'ed-group') sh.draft.muscleGroup = el.value;
   else if (f === 'ed-weight') sh.draft.usesWeight = el.checked;

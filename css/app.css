@@ -343,3 +343,9 @@ textarea.field { resize: vertical; min-height: 64px; }
 .mini .kgin.min span { min-width: 0; font-weight: 400; }
 .setrow.cardio .mini { justify-content: flex-start; gap: 10px; }
 .setrow.cardio .mini .sb { width: 36px; height: 36px; }
+
+/* Klettern: nur abhaken, dazu freiwillig der höchste Schwierigkeitsgrad */
+.grade { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.grade span { flex: 1; min-width: 0; font-size: 15px; }
+.grade small { display: block; font-size: 13px; color: var(--sec); }
+.grade input { width: 92px; border: 0; border-radius: 8px; background: var(--fill); padding: 9px 6px; text-align: center; font-weight: 600; font-size: 16px; }

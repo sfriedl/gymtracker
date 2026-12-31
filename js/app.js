@@ -154,7 +154,7 @@ const ui = {
   search: '',
   editPlan: false,
   detailTab: 'guide', metric: 'main', weightRange: '3M',
-  statOff: { week: 0, month: 0, cal: 0 }, calDay: null, allScores: false, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
+  statOff: { week: 0, month: 0, cal: 0 }, statOnly: { week: null, month: null }, calDay: null, allScores: false, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
 };
 const top = () => ui.stacks[ui.tab][ui.stacks[ui.tab].length - 1];
 function push(view) { ui.stacks[ui.tab].push(view); ui.editPlan = false; ui.detailTab = 'guide'; ui.metric = 'main'; render(true); }
@@ -552,6 +552,11 @@ const statNav = (kind, title, isFirst, isLast) => {
   return `<div class="tnav">${b(1, 'chevron-left', 'Zurück blättern', isFirst)}<b class="grow" aria-live="polite">${title}</b>${b(-1, 'chevron-right', 'Weiter blättern', isLast)}</div>`;
 };
 const legend = (names) => (names.length ? `<div class="leg">${names.map((n) => `<span><i style="background:${trainColor(n)}"></i>${esc(n)}</span>`).join('')}</div>` : '');
+/// Legende zum Antippen: zeigt im Diagramm nur dieses Training, nochmal antippen zeigt wieder alle.
+function filterLegend(kind, names) {
+  const only = ui.statOnly[kind], list = only && !names.includes(only) ? [...names, only] : names;
+  return list.length ? `<div class="leg pick${only ? ' has' : ''}">${list.map((n) => `<button data-a="stat-only" data-k="${kind}" data-n="${esc(n)}" aria-pressed="${n === only}" class="${n === only ? 'on' : ''}"><i style="background:${trainColor(n)}"></i>${esc(n)}</button>`).join('')}</div>` : '';
+}
 /// Achse und Rahmen für die Säulendiagramme.
 function columnFrame(max, step, label, draw) {
   const W = 326, H = 170, L = 22, B = 22, T = 18, Y = (v) => T + (1 - v / max) * (H - T - B);
@@ -565,7 +570,8 @@ const tally = (list, names) => names.map((n) => list.filter((s) => statName(s) =
 /// Ein Monat, eine Säule pro Woche, ein Kasten pro Training.
 function weekColumns(fin, order) {
   const off = ui.statOff.week, start = startOfMonth(Date.now(), -off), end = startOfMonth(start, 1);
-  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inMonth.some((s) => statName(s) === n));
+  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end), all = order.filter((n) => inMonth.some((s) => statName(s) === n));
+  const only = ui.statOnly.week, names = only ? [only] : all;
   const weeks = [];
   for (let w = startOfWeek(start); w < end; w = coach.addWeeks(w, 1)) {
     const a = Math.max(w, start), b = Math.min(coach.addWeeks(w, 1), end), from = new Date(a).getDate(), to = new Date(addDays(b, -1)).getDate();
@@ -579,24 +585,25 @@ function weekColumns(fin, order) {
     w.n.forEach((n, k) => { for (let q = 0; q < n; q++, y++) s += `<rect x="${x}" y="${Y(y + 1) + 1}" width="${cw}" height="${Y(y) - Y(y + 1) - 2}" rx="3" fill="${trainColor(names[k])}"/>`; });
     return s + (y ? `<text class="val" x="${x + cw / 2}" y="${Y(y) - 4}" text-anchor="middle">${y}</text>` : '') + `<text x="${x + cw / 2}" y="${H - 5}" text-anchor="middle">${w.label}</text>`;
   }).join(''));
-  return group('Trainings pro Woche', `<div class="stat" data-swipe="week">${statNav('week', dMonthYear.format(start), !canMove('week', 1), !canMove('week', -1))}<div class="sw">${chart}${legend(names)}</div></div>`);
+  return group('Trainings pro Woche', `<div class="stat" data-swipe="week">${statNav('week', dMonthYear.format(start), !canMove('week', 1), !canMove('week', -1))}<div class="sw">${chart}${filterLegend('week', all)}</div></div>`);
 }
 /// Drei Monate, pro Monat eine Säule je Training.
 function monthColumns(fin, order) {
   const off = ui.statOff.month, months = [2, 1, 0].map((i) => startOfMonth(Date.now(), -off * 3 - i)), start = months[0], end = startOfMonth(months[2], 1);
-  const inRange = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inRange.some((s) => statName(s) === n));
+  const inRange = fin.filter((s) => s.startDate >= start && s.startDate < end), all = order.filter((n) => inRange.some((s) => statName(s) === n));
+  const only = ui.statOnly.month, names = only ? [only] : all;
   const data = months.map((m) => tally(inRange.filter((s) => s.startDate >= m && s.startDate < startOfMonth(m, 1)), names));
   const sum = (n) => n.reduce((a, b) => a + b, 0), [max, step] = axis(Math.max(0, ...data.flat()));
   const sameYear = new Date(start).getFullYear() === new Date(months[2]).getFullYear();
   const title = sameYear ? `${dMonthLong.format(start)} – ${dMonthYear.format(months[2])}` : `${dMonthShort.format(start)} ${new Date(start).getFullYear()} – ${dMonthShort.format(months[2])} ${new Date(months[2]).getFullYear()}`;
   const text = 'Trainings pro Monat: ' + months.map((m, i) => `${dMonthYear.format(m)} ${sum(data[i])}` + (sum(data[i]) ? ` (${names.map((n, k) => `${n} ${data[i][k]}`).join(', ')})` : '')).join('; ');
   const chart = columnFrame(max, step, text, ({ W, H, L, T, Y }) => data.map((n, i) => {
-    const bw = (W - L) / 3, cw = Math.min(17, (bw - 10) / Math.max(1, names.length)), x = L + i * bw + (bw - cw * names.length) / 2;
+    const bw = (W - L) / 3, cw = Math.min(only ? 30 : 17, (bw - 10) / Math.max(1, names.length)), x = L + i * bw + (bw - cw * names.length) / 2;
     return (i ? `<line class="grid" x1="${L + i * bw}" x2="${L + i * bw}" y1="${T}" y2="${Y(0)}"/>` : '')
       + n.map((c, k) => (c ? `<rect x="${x + k * cw + 0.5}" y="${Y(c)}" width="${cw - 1}" height="${Y(0) - Y(c)}" rx="2" fill="${trainColor(names[k])}"/><text class="val" x="${x + (k + 0.5) * cw}" y="${Y(c) - 4}" text-anchor="middle">${c}</text>` : '')).join('')
       + `<text x="${L + (i + 0.5) * bw}" y="${H - 5}" text-anchor="middle">${dMonthShort.format(months[i])}: ${sum(n)} gesamt</text>`;
   }).join(''));
-  return group('Trainings pro Monat', `<div class="stat" data-swipe="month">${statNav('month', title, !canMove('month', 1), !canMove('month', -1))}<div class="sw">${chart}${legend(names)}</div></div>`);
+  return group('Trainings pro Monat', `<div class="stat" data-swipe="month">${statNav('month', title, !canMove('month', 1), !canMove('month', -1))}<div class="sw">${chart}${filterLegend('month', all)}</div></div>`);
 }
 /// Monatskalender: schmaler Balken in der Farbe des Trainings, darunter die Trainings des angetippten Tages.
 function calendarSection(fin, order) {
@@ -662,6 +669,7 @@ function viewStats() {
   // Reihenfolge in allen Diagrammen: erst die Trainings mit fester Farbe, dann die übrigen Pläne, dann ältere Namen.
   const rank = (n) => { const i = Object.keys(FIXED_COLORS).indexOf(colorKey(n)); return i < 0 ? 99 : i; };
   const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(statName).reverse()])].filter((n) => fin.some((s) => statName(s) === n)).sort((a, b) => rank(a) - rank(b));
+  for (const k of ['week', 'month']) if (!order.includes(ui.statOnly[k])) ui.statOnly[k] = null;
   order.forEach(trainColor); // Farben in dieser Reihenfolge vergeben
   const trained = [...S.exercises].sort(byName).filter((e) => finishedEntries(S, e.id).length);
   return topbar({}) + `<h1 class="bigtitle">Statistik</h1>`
@@ -1291,6 +1299,7 @@ const ACTIONS = {
   'weight-range': (el) => { ui.weightRange = el.dataset.v; render(); },
   'all-scores': () => { ui.allScores = !ui.allScores; render(); },
   'stat-nav': (el) => statMove(el.dataset.k, Number(el.dataset.d)),
+  'stat-only': (el) => { const { k, n } = el.dataset; ui.statOnly[k] = ui.statOnly[k] === n ? null : n; render(); },
   'cal-day': (el) => { ui.calDay = Number(el.dataset.d); render(); },
   'open-weights': () => push({ v: 'weights' }),
   'add-weight': () => { const last = [...S.bodyWeights].sort((a, b) => b.date - a.date)[0]; openSheet({ type: 'weight', date: isoDay(Date.now()), weight: last?.weight ?? 70 }); },

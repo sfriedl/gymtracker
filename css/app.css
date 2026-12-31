@@ -71,6 +71,19 @@ input, select, textarea { font: inherit; color: inherit; font-size: 17px; }
   content: ""; position: absolute; top: 0; right: 0; left: 16px; border-top: 0.5px solid var(--sep);
 }
 .row.thumbrow + .row::before { left: 72px; }
+/* Übungen im Plan: nach links wischen zum Löschen, am Griff ziehen zum Verschieben */
+.card:has(> .swipe) { position: relative; }
+.swipe { position: relative; overflow: hidden; background: var(--card); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.swipe, .swipe * { touch-action: pan-y; }
+.swipe .grip, .swipe .grip * { touch-action: none; }
+.swipe .row { background: var(--card); transition: transform .2s; }
+.swipe.moving .row { transition: none; }
+.swipe + .swipe .row::before { content: ""; position: absolute; top: 0; right: 0; left: 72px; border-top: 0.5px solid var(--sep); }
+.swdel { position: absolute; top: 0; right: 0; bottom: 0; width: 96px; background: var(--red); color: #fff; font-weight: 600; visibility: hidden; }
+.swipe.moving .swdel, .swipe.open .swdel { visibility: visible; }
+.grip { flex: none; display: grid; place-items: center; width: 48px; min-height: 48px; margin: -4px -12px -4px 0; color: var(--sec); opacity: .75; cursor: grab; }
+.sorting .swipe { transition: transform .15s; }
+.sorting .swipe.dragging { transition: none; z-index: 5; box-shadow: 0 6px 22px rgba(0, 0, 0, .28); border-radius: 10px; cursor: grabbing; }
 .row .grow { flex: 1; }
 .row .sub { font-size: 13px; color: var(--sec); margin-top: 2px; }
 .row .chev { color: var(--sec); opacity: .6; }
@@ -248,6 +261,8 @@ textarea.field { resize: vertical; min-height: 64px; }
 .hero .ic { width: 56px; height: 56px; color: var(--accent); }
 .hero .pts { font-size: 34px; font-weight: 700; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + var(--safe-b)); z-index: 90; background: rgba(40,40,40,.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 15px; max-width: 90%; animation: fade .2s; }
+.toast.undo { display: flex; align-items: center; gap: 8px; padding: 2px 6px 2px 16px; width: max-content; }
+.toast.undo button { color: #ff9f0a; font-weight: 600; min-height: 44px; padding: 0 10px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Sätze mit eigenen Werten */

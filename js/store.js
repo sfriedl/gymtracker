@@ -76,6 +76,7 @@ export const UNILATERAL_NAMES = ['Knee to Wall', 'Soleus Slouch'];
 
 /// Eingebaute Übungen, die seit Dezember 2026 mit Gewicht erfasst werden.
 const WEIGHT_ADDED_KEYS = ['inclinecrunch', 'hiphike'];
+const OWN_SYMBOLS = { 'knee to wall': 'fig.kneetowall', 'soleus slouch': 'fig.soleusslouch', 'weighted passes': 'fig.weightedpasses' };
 
 /// Die Art „Gym“ heißt jetzt „Allgemein“; Bauch-Übungen daraus gehören zu „Rumpf“.
 const CATEGORY_OVERRIDES = { singlehipthrust: 'Hüft-Stabi' }; // von Sabrina gewünscht
@@ -148,6 +149,14 @@ export function migrate(state) {
     for (const e of state.exercises) if (WEIGHT_ADDED_KEYS.includes(e.guideKey)) { e.usesWeight = true; ids.add(e.id); }
     for (const s of state.sessions) if (!s.isFinished) for (const en of s.entries) if (ids.has(en.exerciseId)) en.usesWeight = true;
     state.weightV1 = true;
+  }
+  // Einmalig: eigene Übungen bekommen ihr gezeichnetes Symbol (danach frei änderbar).
+  if (!state.symbolsV1) {
+    for (const e of state.exercises) {
+      const symbol = !e.guideKey && OWN_SYMBOLS[e.name.trim().toLowerCase()];
+      if (symbol) e.symbolName = symbol;
+    }
+    state.symbolsV1 = true;
   }
   state.schema = SCHEMA;
 }

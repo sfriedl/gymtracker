@@ -112,6 +112,7 @@ export function drawFigure(ctx, anim, pose, style, w, h) {
   }
   for (const g of anim.gear) {
     if (g.k === 'cable') { line(P(g.p), M(g.m), 0.01, style.gear); disc(P(g.p), 0.022, style.gear); }
+    else if (g.k === 'rod') line(J(g.a), P(g.b), g.w, style.gear);
     else if (g.k === 'bar') line(P([g.x1, g.y]), P([g.x2, g.y]), 0.022, style.gear);
     else if (g.k === 'board') {
       const c = M(g.m); const top = [c[0], c[1] + 0.035 * side];
@@ -124,7 +125,11 @@ export function drawFigure(ctx, anim, pose, style, w, h) {
   else {
   chain(['shoulderBack', 'elbowBack', 'handBack'], LIMB, style.back);
   chain(['hipBack', 'kneeBack', 'footBack', 'toeBack'], LIMB, style.back);
-  chain(['neck', 'pelvis'], TORSO, style.front);
+  if (pose.spine) { // runder Rücken
+    const n = J('neck'), c = J('spine'), p = J('pelvis');
+    ctx.beginPath(); ctx.moveTo(n[0], n[1]); ctx.quadraticCurveTo(c[0], c[1], p[0], p[1]);
+    ctx.strokeStyle = style.front; ctx.lineWidth = TORSO * side; ctx.stroke();
+  } else chain(['neck', 'pelvis'], TORSO, style.front);
   chain(['shoulderBack', 'shoulderFront'], LIMB * 1.2, style.front);
   chain(['hipBack', 'pelvis', 'hipFront'], LIMB * 1.35, style.front);
   chain(['hipFront', 'kneeFront', 'footFront', 'toeFront'], LIMB, style.front);

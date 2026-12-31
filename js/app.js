@@ -20,6 +20,12 @@ const SYMBOLS = [
   ['figure.indoor.cycle', 'bike'], ['figure.stair.stepper', 'activity'], ['figure.mixed.cardio', 'heart-pulse'],
   ['figure.flexibility', 'waves'], ['figure.climbing', 'mountain'], ['figure.core.training', 'flame'], ['figure.highintensity.intervaltraining', 'zap'],
 ];
+/// Gezeichnete Symbole für eigene Übungen (data/library.json → symbols), auch unter „Bearbeiten“ wählbar.
+const figureSymbol = (name) => LIB.symbols?.[name] || null;
+const symbolHTML = (name, size) => {
+  const anim = figureSymbol(name);
+  return anim ? `<img class="fig" src="${thumbnailURL(anim, name, Math.min(320, size * 2))}" alt="">` : icon(symbolIcon(name));
+};
 function symbolIcon(name) {
   const hit = SYMBOLS.find((s) => s[0] === name);
   if (hit) return hit[1];
@@ -183,12 +189,12 @@ function thumb(e, size = 44, extra = '') {
   const color = tileColor(e);
   const bg = `background:linear-gradient(135deg, ${color}cc, ${color})`;
   const g = guideOf(e);
-  const inner = g ? `<img class="fig" src="${thumbnailURL(g.anim, e.guideKey, Math.min(256, size * 2))}" alt="">` : icon(symbolIcon(e?.symbolName || ''));
+  const inner = g ? `<img class="fig" src="${thumbnailURL(g.anim, e.guideKey, Math.min(256, size * 2))}" alt="">` : symbolHTML(e?.symbolName || '', size);
   return `<span class="thumb ${extra}" style="${style};${bg}">${inner}</span>`;
 }
 function thumbSym(symbol, d, size) {
   const color = tileColor(d);
-  return `<span class="thumb" style="width:${size}px;height:${size}px;border-radius:${Math.round(size * .22)}px;background:linear-gradient(135deg, ${color}cc, ${color})">${icon(symbolIcon(symbol))}</span>`;
+  return `<span class="thumb" style="width:${size}px;height:${size}px;border-radius:${Math.round(size * .22)}px;background:linear-gradient(135deg, ${color}cc, ${color})">${symbolHTML(symbol, size)}</span>`;
 }
 const group = (header, body, footer = '') =>
   `<section class="group">${header ? `<div class="gh">${header}</div>` : ''}<div class="card">${body}</div>${footer ? `<div class="gf">${footer}</div>` : ''}</section>`;
@@ -803,7 +809,7 @@ function editSheet(sh) {
         <div class="row"><span class="grow">Zeitbasiert</span>${toggle(d.isTimed, 'ed-timed', 'Zeitbasiert')}</div>
         ${d.isTimed ? `<div class="row">${seg([['s', 'Sekunden'], ['m', 'Minuten']], d.usesMinutes ? 'm' : 's', 'ed-unit')}</div>` : ''}`,
       'Einseitige Übungen haben im Training pro Satz einen Kreis für links und einen für rechts. Bei zeitbasierten Übungen trägst du eine Dauer statt Wiederholungen ein – Sekunden z. B. für Planks, Minuten für Cardio – und bekommst im Training einen Timer.');
-  if (!d.image && !g) c += group('Symbol', `<div class="symgrid">${SYMBOLS.map(([name]) => `<button class="${symbolIcon(d.symbolName) === symbolIcon(name) ? 'on' : ''}" data-a="ed-symbol" data-v="${name}" aria-label="Symbol">${thumbSym(name, d, 52)}</button>`).join('')}</div>`);
+  if (!d.image && !g) c += group('Symbol', `<div class="symgrid">${[...SYMBOLS.map(([name]) => name), ...Object.keys(LIB.symbols || {})].map((name) => `<button class="${(figureSymbol(d.symbolName) || figureSymbol(name) ? d.symbolName === name : symbolIcon(d.symbolName) === symbolIcon(name)) ? 'on' : ''}" data-a="ed-symbol" data-v="${name}" aria-label="Symbol">${thumbSym(name, d, 52)}</button>`).join('')}</div>`);
   c += group('Notizen', `<div class="row"><textarea class="field" data-f="ed-notes" rows="3" placeholder="z. B. Sitzeinstellung 4, enger Griff">${esc(d.notes)}</textarea></div>`);
   if (sh.id) c += group('', `<button class="row danger center" data-a="delete-exercise" data-id="${sh.id}">Übung löschen</button>`);
   return sheetFrame(c, { left: textBtn('Abbrechen', 'close'), title: sh.id ? 'Übung bearbeiten' : 'Neue Übung', right: textBtn('Sichern', 'ed-save', true, '', !d.name.trim()) });

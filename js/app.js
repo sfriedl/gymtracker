@@ -235,6 +235,16 @@ function weightStepper(weight, a, data, f) {
     <input class="sv" inputmode="decimal" value="${esc(nf2.format(weight))}" data-f="${f}" ${data} aria-label="Gewicht in kg"><span class="sec">kg</span>
     <button class="sb" data-a="${a}" data-d="1" ${data} aria-label="Gewicht erhöhen">${icon('plus')}</button></div>`;
 }
+/// Minutenfeld zum Hineintippen (Cardio); steht zwischen Minus und Plus.
+const minutesOf = (sec) => Math.max(1, Math.floor(sec / 60));
+const minutesField = (sec, f, data) => `<label class="kgin min"><input inputmode="numeric" value="${minutesOf(sec)}" data-f="${f}" ${data} aria-label="Minuten"><span class="sec">min</span></label>`;
+/// Eingetippte Minuten übernehmen (1 bis 240); leere oder ungültige Eingaben ändern nichts.
+function typedMinutes(el, target) {
+  const n = Math.round(parseNum(el.value));
+  if (n >= 1) target.duration = Math.min(240, n) * 60;
+  save();
+  el.value = minutesOf(target.duration);
+}
 function toggle(checked, f, label) {
   return `<label class="toggle"><input type="checkbox" role="switch" ${checked ? 'checked' : ''} data-f="${f}" aria-label="${esc(label)}"><span></span></label>`;
 }
@@ -361,7 +371,8 @@ function viewPlanItem(v) {
   const e = ex(it.exerciseId) || {};
   const d = `data-id="${it.id}" data-plan="${p.id}"`;
   let amount;
-  if (e.isTimed && e.usesMinutes) amount = `<div class="row"><span class="grow">Minuten</span>${stepper({ value: Math.max(1, Math.floor(it.duration / 60)), label: 'Minuten', a: 'item-step', data: d + ' data-k="min"', min: 1, max: 240, unit: 'min' })}</div>`;
+  if (isCardio(e)) amount = `<div class="row"><span class="grow">Minuten</span><div class="stepper"><button class="sb" data-a="item-step" ${d} data-k="min" data-d="-1" aria-label="Minuten verringern">${icon('minus')}</button>${minutesField(it.duration, 'item-min', d)}<button class="sb" data-a="item-step" ${d} data-k="min" data-d="1" aria-label="Minuten erhöhen">${icon('plus')}</button></div></div>`;
+  else if (e.isTimed && e.usesMinutes) amount = `<div class="row"><span class="grow">Minuten</span>${stepper({ value: Math.max(1, Math.floor(it.duration / 60)), label: 'Minuten', a: 'item-step', data: d + ' data-k="min"', min: 1, max: 240, unit: 'min' })}</div>`;
   else if (e.isTimed) amount = `<div class="row"><span class="grow">Sekunden</span>${stepper({ value: it.duration, label: 'Sekunden', a: 'item-step', data: d + ' data-k="sec"', min: 5, max: 600, unit: 's' })}</div>`;
   else amount = `<div class="row"><span class="grow">Wiederholungen</span>${stepper({ value: it.reps, label: 'Wiederholungen', a: 'item-step', data: d + ' data-k="reps"', min: 1, max: 100 })}</div>`;
   return topbar({ left: backBtn(p.name), title: 'Übung bearbeiten' })
@@ -898,7 +909,7 @@ function workoutSheet() {
       if (!x.side || x.side === 'L') n++;
       const di = `${d} data-i="${i}"`;
       const amount = en.isTimed
-        ? `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="kürzer">${icon('minus')}</button><span class="num">${durationText(x.duration, en.usesMinutes)}</span><button class="sb" data-a="set-step" ${di} data-d="1" aria-label="länger">${icon('plus')}</button></div>`
+        ? `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="kürzer">${icon('minus')}</button>${en.isCardio ? minutesField(x.duration, 'set-min', di) : `<span class="num">${durationText(x.duration, en.usesMinutes)}</span>`}<button class="sb" data-a="set-step" ${di} data-d="1" aria-label="länger">${icon('plus')}</button></div>`
         : `<div class="mini"><button class="sb" data-a="set-step" ${di} data-d="-1" aria-label="weniger Wiederholungen">${icon('minus')}</button><span class="num">${x.reps}</span><button class="sb" data-a="set-step" ${di} data-d="1" aria-label="mehr Wiederholungen">${icon('plus')}</button></div>`;
       const weight = en.usesWeight ? `<label class="kgin"><input inputmode="decimal" value="${esc(nf2.format(x.weight))}" data-f="set-weight" ${di} aria-label="Gewicht Satz ${n}${x.side ? ' ' + x.side : ''}"><span class="sec">kg</span></label>` : '';
       const label = en.isCardio ? '' : x.side ? (x.side === 'L' ? `<b>${n}</b> L` : 'R') : `<b>${n}</b>`;
@@ -907,7 +918,7 @@ function workoutSheet() {
     }).join('');
     const head = en.isCardio ? '' : `<div class="setrow hdr ${en.usesWeight ? '' : 'nw'}"><span class="sl">Satz</span><span>${en.isTimed ? 'Dauer' : 'Wdh.'}</span>${en.usesWeight ? '<span>Gewicht</span>' : ''}<span></span></div>`;
     let timer = '';
-    if (en.isTimed && !full) {
+    if (en.isTimed && !en.isCardio && !full) {
       const end = ui.timers[en.id];
       const next = en.sets.find((x) => !x.done);
       timer = end ? `<div class="countdown" data-countdown="${en.id}">${progressBar(end - Date.now(), ui.timerTotal[en.id] || 1)}<b>${clock(end - Date.now() + 999)}</b><button data-a="timer-stop" ${d} aria-label="Timer stoppen">${icon('circle-stop')}</button></div>`
@@ -930,7 +941,7 @@ function workoutSheet() {
     <div class="body">
       ${workoutSwitcher(s)}
       <section class="group"><div class="card" style="padding:14px 16px;display:grid;gap:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num">${amountText(s)}</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num" data-amount>${amountText(s)}</span></div>
         ${progressBar(done, Math.max(total, 1), total > 0 && done === total)}</div></section>
       ${entries}
       ${group('', `<button class="row link" data-a="add-to-session">${icon('plus')} Übung hinzufügen</button>`)}
@@ -967,7 +978,7 @@ function editSheet(sh) {
         <button class="row link" data-a="new-category">${icon('tag')} Neue Art anlegen</button>
         <label class="row"><span class="grow">Muskelgruppe</span><select class="field" data-f="ed-group">${MUSCLE_GROUPS.map((x) => `<option ${x === d.muscleGroup ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`,
       'Die Art ist wie ein Tag, z. B. Hüft-Stabi oder Allgemein. Danach sind die Übungen sortiert, innerhalb einer Art nach Muskelgruppe.')
-    + (isCardio(d) ? group('Erfassung', `<div class="row"><span class="grow">Dauer</span><span class="sec">nur Minuten</span></div>`, 'Cardio wird ohne Sätze erfasst: Du trägst nur die Minuten ein und bekommst im Training einen Timer.') : group('Erfassung', `<div class="row"><span class="grow">Mit Gewicht</span>${toggle(d.usesWeight, 'ed-weight', 'Mit Gewicht')}</div>
+    + (isCardio(d) ? group('Erfassung', `<div class="row"><span class="grow">Dauer</span><span class="sec">nur Minuten</span></div>`, 'Cardio wird ohne Sätze erfasst: Du trägst nur die Minuten ein.') : group('Erfassung', `<div class="row"><span class="grow">Mit Gewicht</span>${toggle(d.usesWeight, 'ed-weight', 'Mit Gewicht')}</div>
         <div class="row"><span class="grow">Einseitig (links und rechts)</span>${toggle(d.isUnilateral, 'ed-uni', 'Einseitig')}</div>
         <div class="row"><span class="grow">Zeitbasiert</span>${toggle(d.isTimed, 'ed-timed', 'Zeitbasiert')}</div>
         ${d.isTimed ? `<div class="row">${seg([['s', 'Sekunden'], ['m', 'Minuten']], d.usesMinutes ? 'm' : 's', 'ed-unit')}</div>` : ''}`,
@@ -1534,6 +1545,13 @@ app.addEventListener('change', async (ev) => {
   else if (f === 'ed-timed') sh.draft.isTimed = el.checked;
   else if (f === 'ed-uni') sh.draft.isUnilateral = el.checked;
   else if (f === 'item-weight') { const it = plan(el.dataset.plan).items.find((i) => i.id === el.dataset.id); it.weight = Math.max(0, parseNum(el.value)); save(); el.value = nf2.format(it.weight); return; }
+  else if (f === 'item-min') { typedMinutes(el, plan(el.dataset.plan).items.find((i) => i.id === el.dataset.id)); return; }
+  else if (f === 'set-min') {
+    typedMinutes(el, findEntry(el.dataset.id).sets[+el.dataset.i]);
+    // Nicht neu zeichnen, sonst geht ein gleichzeitiger Tipp auf den Haken verloren.
+    const sum = document.querySelector('[data-amount]'); if (sum) sum.textContent = amountText(activeSession());
+    return;
+  }
   else if (f === 'set-weight') {
     const en = findEntry(el.dataset.id), i = +el.dataset.i, x = en.sets[i];
     x.weight = Math.max(0, parseNum(el.value));

@@ -154,7 +154,7 @@ const ui = {
   search: '',
   editPlan: false,
   detailTab: 'guide', metric: 'main', weightRange: '3M',
-  statOff: { week: 0, month: 0, cal: 0 }, calDay: null, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
+  statOff: { week: 0, month: 0, cal: 0 }, calDay: null, allScores: false, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
 };
 const top = () => ui.stacks[ui.tab][ui.stacks[ui.tab].length - 1];
 function push(view) { ui.stacks[ui.tab].push(view); ui.editPlan = false; ui.detailTab = 'guide'; ui.metric = 'main'; render(true); }
@@ -456,7 +456,13 @@ function viewCoach() {
   const badges = `<div class="badges">${r.badges.map((b) => `<div class="badge ${b.achieved ? '' : 'off'}" title="${esc(b.detail)}"><span class="bi">${icon(b.icon)}</span>${esc(b.title)}</div>`).join('')}</div>`;
   let lastPts = '';
   if (r.scores.length) {
-    lastPts = group('Letzte Punkte', r.scores.slice(-8).reverse().map((s) => `<div class="row"><span class="grow">${esc(s.planName)}<div class="sub">${dShort.format(s.date)}${s.records.length ? ` · ${s.records.length} ${plural(s.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${s.total}</b></div>`).join('')
+    // Alle Trainings mit ihren Punkten, antippbar; zuerst nur die letzten 8.
+    const all = [...r.scores].reverse(), shown = ui.allScores ? all : all.slice(0, 8);
+    lastPts = group('Letzte Trainings und Punkte', shown.map((p) => {
+      const s = session(p.id);
+      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${durationString((s.endDate || s.startDate) - s.startDate)} · ${p.sets} ${plural(p.sets, 'Satz', 'Sätze')}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
+    }).join('')
+      + (all.length > 8 ? `<button class="row link" data-a="all-scores">${ui.allScores ? 'Weniger anzeigen' : `Alle ${all.length} Trainings anzeigen`}</button>` : '')
       + (r.aboveUsualWeekStarts.length ? lab('Wochen mit mehr Übungen als sonst', `${r.aboveUsualWeekStarts.length}× · +${r.weekBonusPoints}`) : ''));
   }
   return topbar({ right: iconBtn('info', 'rules', 'So gibt es Punkte') }) + `<h1 class="bigtitle">Coach</h1>` + levelCard(r.totalPoints)
@@ -615,7 +621,6 @@ function viewStats() {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;
     }).join('') : `<div class="row sec">Schließe ein Training ab, um hier deinen Fortschritt zu sehen.</div>`)
-    + group('Verlauf', fin.length ? fin.map((s) => `<button class="row" data-a="open-session" data-id="${s.id}"><span class="grow"><span style="font-weight:500">${esc(s.planName)}</span><div class="sub">${dTime.format(s.startDate)} · ${durationString((s.endDate || Date.now()) - s.startDate)} · ${sessionCompleted(s)} Sätze</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') : `<div class="row sec">Noch keine abgeschlossenen Trainings.</div>`)
     + group('Deine Daten', `<button class="row link" data-a="export">${icon('download')} Sicherung speichern</button><button class="row link" data-a="import">${icon('upload')} Sicherung laden</button>`,
       'Alle Daten liegen nur auf diesem Gerät. Speichere ab und zu eine Sicherung (z. B. in iCloud Drive), dann gehen sie auch bei einem neuen iPhone nicht verloren.')
     + `<input type="file" id="importfile" accept="application/json,.json" hidden>`;
@@ -624,7 +629,7 @@ function viewSession(v) {
   const s = session(v.id);
   if (!s) { pop(); return ''; }
   const volume = s.entries.reduce((a, e) => a + (e.isTimed ? 0 : e.sets.filter((x) => x.done).reduce((b, x) => b + x.reps * x.weight, 0)), 0);
-  return topbar({ left: backBtn('Statistik'), title: esc(s.planName), right: textBtn('Bearbeiten', 'edit-session', false, `data-id="${s.id}"`) + iconBtn('trash-2', 'delete-session', 'Training löschen', `data-id="${s.id}"`) })
+  return topbar({ left: backBtn(ui.tab === 'coach' ? 'Coach' : 'Statistik'), title: esc(s.planName), right: textBtn('Bearbeiten', 'edit-session', false, `data-id="${s.id}"`) + iconBtn('trash-2', 'delete-session', 'Training löschen', `data-id="${s.id}"`) })
     + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + lab('Dauer', durationString((s.endDate || Date.now()) - s.startDate)) + lab('Sätze', `${sessionCompleted(s)} / ${sessionTotal(s)}`) + lab('Volumen', kg(volume)))
     + group('Übungen', sortedEntries(s).map((e) => `<div class="row thumbrow">${thumb(ex(e.exerciseId) || { category: '' }, 40)}<span class="grow">${esc(e.exerciseName)}<div class="sub">${completedSets(e)}/${e.sets.length} Sätze · bester ${esc(targetText(e))}</div>${completedSets(e) ? `<div class="sub num">${esc(e.sets.filter((x) => x.done).map((x) => shortSet(e, x)).join(' · '))}</div>` : ''}</span>${isComplete(e) ? `<span class="green">${icon('circle-check')}</span>` : ''}</div>`).join(''));
 }
@@ -1227,6 +1232,7 @@ const ACTIONS = {
   rules: () => openSheet({ type: 'rules' }),
   'goal-step': (el) => { const p = plan(el.dataset.id); p.weeklyTarget = Math.min(7, Math.max(0, p.weeklyTarget + Number(el.dataset.d))); save(); render(); },
   'weight-range': (el) => { ui.weightRange = el.dataset.v; render(); },
+  'all-scores': () => { ui.allScores = !ui.allScores; render(); },
   'stat-nav': (el) => statMove(el.dataset.k, Number(el.dataset.d)),
   'cal-day': (el) => { ui.calDay = Number(el.dataset.d); render(); },
   'open-weights': () => push({ v: 'weights' }),

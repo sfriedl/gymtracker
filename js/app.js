@@ -96,7 +96,10 @@ const libFor = (key) => (key ? LIB.exercises.find((t) => t.key === key) : null);
 const guideOf = (e) => (e ? libFor(e.guideKey)?.guide : null);
 const sortedItems = (p) => [...p.items].sort((a, b) => a.order - b.order);
 const sortedEntries = (s) => [...s.entries].sort((a, b) => a.order - b.order);
-const activeSession = () => S.sessions.filter((s) => !s.isFinished).sort((a, b) => a.startDate - b.startDate)[0];
+/// Alle laufenden Trainings (es dürfen mehrere gleichzeitig laufen), in der Reihenfolge, in der sie gestartet wurden.
+const activeSessions = () => S.sessions.filter((s) => !s.isFinished);
+/// Das laufende Training, das gerade geöffnet ist oder zuletzt geöffnet war.
+const activeSession = () => { const list = activeSessions(); return list.find((s) => s.id === ui.workoutId) || list[0]; };
 const finishedSessions = () => S.sessions.filter((s) => s.isFinished);
 const byName = (a, b) => a.name.localeCompare(b.name, 'de');
 function itemSummary(item) {
@@ -140,6 +143,7 @@ const ui = {
   sheets: [],          // offene Blätter, oberstes zuletzt
   dialog: null,        // Aktionsblatt oder Eingabe
   workoutOpen: false,
+  workoutId: null,     // welches laufende Training das Blatt zeigt
   timers: {},          // entryId -> Endzeit (ms)
   timerSet: {},        // entryId -> Index des Satzes, der läuft
   timerTotal: {},      // entryId -> Gesamtdauer (ms)
@@ -511,6 +515,12 @@ function viewWeights() {
 }
 
 // ---------------------------------------------------------------- Training (Blatt)
+/// Umschalter oben im Training, sobald mehrere laufen.
+function workoutSwitcher(current) {
+  const list = activeSessions();
+  if (list.length < 2) return '';
+  return `<div class="wswitch" role="tablist" aria-label="Laufende Trainings">${list.map((s) => `<button role="tab" aria-selected="${s === current}" class="${s === current ? 'on' : ''}" data-a="switch-workout" data-id="${s.id}"><b>${esc(s.planName)}</b><span class="num">${sessionCompleted(s)}/${sessionTotal(s)} Sätze</span></button>`).join('')}</div>`;
+}
 function workoutSheet() {
   const s = activeSession();
   if (!s) return '';
@@ -556,8 +566,9 @@ function workoutSheet() {
   return `<div class="sheet-wrap ${fresh ? 'in' : ''}" data-sheet="workout"><div class="sheet">
     ${topbar({ left: `<button class="tb" data-a="minimize" aria-label="Minimieren">${icon('chevron-down')}</button>`, title: esc(s.planName), right: textBtn('Beenden', 'finish', true) })}
     <div class="body">
+      ${workoutSwitcher(s)}
       <section class="group"><div class="card" style="padding:14px 16px;display:grid;gap:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed>${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num">${done} / ${total} Sätze</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num">${done} / ${total} Sätze</span></div>
         ${progressBar(done, Math.max(total, 1), total > 0 && done === total)}</div></section>
       ${entries}
       ${group('', `<button class="row link" data-a="add-to-session">${icon('plus')} Übung hinzufügen</button>`)}
@@ -691,13 +702,13 @@ function render(resetScroll = false) {
   const key = ui.tab + ':' + ui.stacks[ui.tab].length;
   const prevScroll = window.scrollY;
   const sheetScroll = [...document.querySelectorAll('.sheet .body')].map((b) => b.scrollTop);
-  const active = activeSession();
+  const running = activeSessions(), active = activeSession();
   const showRun = active && !ui.workoutOpen;
   const v = top();
   let html = `<main class="screen">${VIEWS[v.v](v)}</main>`;
   if (showRun) {
-    html += `<button class="runbar" data-a="open-workout" aria-label="Laufendes Training öffnen"><span class="dot">${icon('dumbbell')}</span><span class="grow"><b style="font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Training läuft · ${esc(active.planName)}</b>
-      <span class="small sec num">${active.plannedDuration > 0 ? 'Nachgetragen · ' + dDM.format(active.startDate) : `<span data-elapsed>${clock(Date.now() - active.startDate)}</span>`} · ${sessionCompleted(active)}/${sessionTotal(active)} Sätze</span></span><span class="sec">${icon('chevron-up')}</span></button>`;
+    html += `<div class="runbars">${running.map((r) => `<button class="runbar" data-a="open-workout" data-id="${r.id}" aria-label="Laufendes Training ${esc(r.planName)} öffnen"><span class="dot">${icon('dumbbell')}</span><span class="grow"><b style="font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${running.length > 1 ? '' : 'Training läuft · '}${esc(r.planName)}</b>
+      <span class="small sec num">${r.plannedDuration > 0 ? 'Nachgetragen · ' + dDM.format(r.startDate) : `<span data-elapsed="${r.startDate}">${clock(Date.now() - r.startDate)}</span>`} · ${sessionCompleted(r)}/${sessionTotal(r)} Sätze</span></span><span class="sec">${icon('chevron-up')}</span></button>`).join('')}</div>`;
   }
   html += `<nav class="tabbar">${TABS.map(([id, label, ic]) => `<button class="${ui.tab === id ? 'on' : ''}" data-a="tab" data-v="${id}" aria-current="${ui.tab === id}">${icon(ic)}${label}</button>`).join('')}</nav>`;
   if (ui.workoutOpen && active) html += workoutSheet();
@@ -708,6 +719,7 @@ function render(resetScroll = false) {
   const selStart = document.activeElement?.selectionStart;
   app.innerHTML = html;
   document.body.classList.toggle('has-run', !!showRun);
+  document.body.style.setProperty('--runs', Math.min(3, running.length));
   document.body.style.overflow = ui.sheets.length || (ui.workoutOpen && active) ? 'hidden' : '';
   if (resetScroll) window.scrollTo(0, scrollPos[key] || 0); else window.scrollTo(0, prevScroll);
   document.querySelectorAll('.sheet .body').forEach((b, i) => { if (sheetScroll[i] != null) b.scrollTop = sheetScroll[i]; });
@@ -750,11 +762,10 @@ function beep() {
   } catch {}
 }
 setInterval(() => {
-  const s = activeSession();
-  if (s) document.querySelectorAll('[data-elapsed]').forEach((el) => { el.textContent = clock(Date.now() - s.startDate); });
+  document.querySelectorAll('[data-elapsed]').forEach((el) => { el.textContent = clock(Date.now() - Number(el.dataset.elapsed)); });
   let changed = false;
   for (const [id, end] of Object.entries(ui.timers)) {
-    const en = s?.entries.find((e) => e.id === id);
+    const en = findEntry(id);
     if (!en) { delete ui.timers[id]; continue; }
     if (Date.now() >= end) {
       delete ui.timers[id];
@@ -833,10 +844,15 @@ function makeSets(n, base, unilateral) {
   for (let i = 0; i < Math.max(1, n); i++) { if (unilateral) out.push(one('L'), one('R')); else out.push(one()); }
   return out;
 }
-function startWorkout(p, backfill = null) {
-  if (activeSession()) {
-    alertBox('Es läuft bereits ein Training', 'Beende zuerst das laufende Training, bevor du ein neues startest.', [
-      { label: 'Zum Training', fn: () => { ui.workoutOpen = true; ui.workoutFresh = true; } }, { label: 'OK', role: 'cancel' }]);
+function openWorkout(id) { ui.workoutId = id; ui.workoutOpen = true; ui.workoutFresh = true; }
+function startWorkout(p, backfill = null, again = false) {
+  // Mehrere Trainings dürfen gleichzeitig laufen. Nur beim selben Plan kurz nachfragen (versehentliches Tippen).
+  const same = !backfill && !again && activeSessions().find((s) => s.planId === p.id && !(s.plannedDuration > 0));
+  if (same) {
+    actionSheet(`„${p.name}“ läuft schon`, '', [
+      { label: 'Zum laufenden Training', fn: () => openWorkout(same.id) },
+      { label: 'Noch einmal starten', fn: () => startWorkout(p, null, true) },
+      { label: 'Abbrechen', role: 'cancel' }]);
     return;
   }
   const s = { id: store.uid(), planName: p.name, planId: p.id, startDate: backfill?.start ?? Date.now(), endDate: null, isFinished: false, plannedDuration: backfill?.duration ?? 0, entries: [] };
@@ -847,8 +863,10 @@ function startWorkout(p, backfill = null) {
       isTimed: !!e.isTimed, usesMinutes: !!e.usesMinutes, usesWeight: e.usesWeight ?? true, isUnilateral: !!e.isUnilateral, exerciseId: it.exerciseId });
   });
   S.sessions.push(s); save();
-  ui.workoutOpen = true; ui.workoutFresh = true; render();
+  openWorkout(s.id); render();
 }
+/// Nur die Timer dieses Trainings beenden, die anderen laufen weiter.
+function clearTimers(s) { for (const en of s.entries) delete ui.timers[en.id]; }
 function finishWorkout() {
   const s = activeSession();
   const p = s.planId ? plan(s.planId) : null;
@@ -862,7 +880,7 @@ function finishWorkout() {
         if (it) { it.weight = b.weight; it.reps = b.reps; it.duration = b.duration; }
       }
     }
-    ui.timers = {}; save();
+    clearTimers(s); save();
     ui.workoutOpen = false;
     ui.sheets.push({ type: 'summary', id: s.id });
   };
@@ -870,10 +888,10 @@ function finishWorkout() {
   if (p) acts.push({ label: 'Speichern & Gewichte in Plan übernehmen', fn: () => finish(true) });
   acts.push({ label: 'Speichern', fn: () => finish(false) });
   acts.push({ label: 'Training verwerfen', role: 'destructive', fn: () => {
-    S.sessions = S.sessions.filter((x) => x.id !== s.id); ui.timers = {}; ui.workoutOpen = false; save();
+    S.sessions = S.sessions.filter((x) => x.id !== s.id); clearTimers(s); ui.workoutOpen = false; save();
   } });
   acts.push({ label: 'Weiter trainieren', role: 'cancel' });
-  actionSheet('Training beenden?', `${sessionCompleted(s)} von ${sessionTotal(s)} Sätzen erledigt.`, acts);
+  actionSheet(activeSessions().length > 1 ? `„${s.planName}“ beenden?` : 'Training beenden?', `${sessionCompleted(s)} von ${sessionTotal(s)} Sätzen erledigt.`, acts);
 }
 function openEdit(id, onSave) {
   const e = id ? ex(id) : null;
@@ -954,7 +972,7 @@ async function importBackup(file) {
   ]);
 }
 
-function findEntry(id) { const s = activeSession(); return s?.entries.find((e) => e.id === id); }
+function findEntry(id) { for (const s of activeSessions()) { const en = s.entries.find((e) => e.id === id); if (en) return en; } }
 function topSheet() { return ui.sheets[ui.sheets.length - 1]; }
 
 const ACTIONS = {
@@ -1016,7 +1034,12 @@ const ACTIONS = {
     if (start) { x.startDate = Math.min(start, Date.now()); x.endDate = x.startDate + sh.minutes * 60000; save(); }
     closeSheet();
   },
-  'open-workout': () => { ui.workoutOpen = true; ui.workoutFresh = true; render(); },
+  'open-workout': (el) => { openWorkout(el.dataset.id); render(); },
+  'switch-workout': (el) => {
+    if (el.dataset.id === activeSession()?.id) return;
+    ui.workoutId = el.dataset.id; render();
+    const body = document.querySelector('[data-sheet="workout"] .body'); if (body) body.scrollTop = 0;
+  },
   minimize: () => { ui.workoutOpen = false; render(); },
   finish: () => finishWorkout(),
   'toggle-set': (el) => { const x = findEntry(el.dataset.id).sets[+el.dataset.i]; x.done = !x.done; if (x.done) navigator.vibrate?.(15); save(); render(); },
@@ -1133,14 +1156,23 @@ app.addEventListener('change', async (ev) => {
   else if (f === 'ed-weight') sh.draft.usesWeight = el.checked;
   else if (f === 'ed-timed') sh.draft.isTimed = el.checked;
   else if (f === 'ed-uni') sh.draft.isUnilateral = el.checked;
-  else if (f === 'item-weight') { const it = plan(el.dataset.plan).items.find((i) => i.id === el.dataset.id); it.weight = Math.max(0, parseNum(el.value)); save(); }
+  else if (f === 'item-weight') { const it = plan(el.dataset.plan).items.find((i) => i.id === el.dataset.id); it.weight = Math.max(0, parseNum(el.value)); save(); el.value = nf2.format(it.weight); return; }
   else if (f === 'set-weight') {
     const en = findEntry(el.dataset.id), i = +el.dataset.i, x = en.sets[i];
     x.weight = Math.max(0, parseNum(el.value));
     for (let j = i + 1; j < en.sets.length; j++) { const y = en.sets[j]; if (!y.done && y.side === x.side) y.weight = x.weight; }
     save();
+    // Felder direkt aktualisieren statt neu zu zeichnen, sonst verliert das nächste angetippte Feld den Fokus.
+    document.querySelectorAll(`[data-f="set-weight"][data-id="${en.id}"]`).forEach((inp) => {
+      if (inp === el || inp !== document.activeElement) inp.value = nf2.format(en.sets[+inp.dataset.i].weight);
+    });
+    return;
   }
-  else if (f === 'bw-weight') sh.weight = Math.max(0, parseNum(el.value));
+  else if (f === 'bw-weight') {
+    sh.weight = Math.max(0, parseNum(el.value)); el.value = nf2.format(sh.weight);
+    const btn = document.querySelector('[data-a="bw-save"]'); if (btn) btn.disabled = sh.weight <= 0;
+    return;
+  }
   else if (f === 'bw-date') sh.date = el.value || isoDay(Date.now());
   else if (f === 'dt-start') { sh.start = el.value || sh.start; return; }
   else if (el.id === 'photofile' && el.files[0]) { try { sh.draft.image = await downscale(el.files[0]); } catch (e) { toast(e.message); } }
@@ -1148,8 +1180,25 @@ app.addEventListener('change', async (ev) => {
   else return;
   render();
 });
+// Gewicht antippen: ganze Zahl markieren, damit man direkt losschreiben kann.
+// iOS setzt den Cursor erst nach dem Fokus, deshalb beim ersten Tippen noch einmal markieren.
+const WEIGHT_FIELDS = 'input.sv, .kgin input';
+const selectAll = (el) => { try { el.setSelectionRange(0, el.value.length); } catch {} };
+let justFocused = null;
+app.addEventListener('focusin', (ev) => {
+  if (!ev.target.matches(WEIGHT_FIELDS)) return;
+  justFocused = ev.target; selectAll(ev.target);
+});
+app.addEventListener('click', (ev) => {
+  const el = document.activeElement;
+  if (el && el === justFocused && (ev.target === el || ev.target.contains(el))) {
+    selectAll(el);
+    setTimeout(() => { if (document.activeElement === el) selectAll(el); }, 0);
+  }
+  justFocused = null;
+});
 app.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Enter' && ev.target.matches('input.sv, .kgin input')) ev.target.blur();
+  if (ev.key === 'Enter' && ev.target.matches(WEIGHT_FIELDS)) ev.target.blur();
   if (ev.key === 'Escape') { if (ui.dialog) { ui.dialog = null; render(); } else if (ui.sheets.length) closeSheet(); else if (ui.workoutOpen) { ui.workoutOpen = false; render(); } }
 });
 

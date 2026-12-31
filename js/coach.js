@@ -91,9 +91,11 @@ export function report(state, now = Date.now(), excludingId = null) {
     const records = [];
     for (const e of [...s.entries].sort((a, b) => a.order - b.order)) {
       if (completedSets(e) === 0) continue;
-      const key = e.exerciseName, v = progressValue(e);
-      if (key in best) { if (v > best[key]) { records.push(e.exerciseName); best[key] = v; } }
-      else best[key] = v;
+      // Gewicht und Wiederholungen getrennt vergleichen; das erste Mal mit Gewicht ist ein Bestwert.
+      const v = progressValue(e), b = (best[e.exerciseName] ||= {});
+      const kind = e.usesWeight && bestSet(e).weight > 0 ? 'weight' : 'plain';
+      if (b[kind] != null ? v > b[kind] : kind === 'weight' && b.plain != null) records.push(e.exerciseName);
+      b[kind] = Math.max(v, b[kind] ?? v);
     }
     const allDone = s.entries.length > 0 && s.entries.every(isComplete);
     const sets = sessionCompleted(s);

@@ -173,22 +173,28 @@ const ui = {
   timerSet: {},        // entryId -> Index des Satzes, der läuft
   timerTotal: {},      // entryId -> Gesamtdauer (ms)
   search: '',
-  editPlan: false,
   detailTab: 'guide', metric: 'main', weightRange: '3M',
   statOff: { week: 0, month: 0, cal: 0 }, statOnly: { week: null, month: null }, calDay: null, allScores: false, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
 };
 const top = () => ui.stacks[ui.tab][ui.stacks[ui.tab].length - 1];
-function push(view) { ui.stacks[ui.tab].push(view); ui.editPlan = false; ui.detailTab = 'guide'; ui.metric = 'main'; render(true); }
-function pop() { if (ui.stacks[ui.tab].length > 1) ui.stacks[ui.tab].pop(); ui.editPlan = false; render(true); }
+function push(view) { ui.stacks[ui.tab].push(view); ui.detailTab = 'guide'; ui.metric = 'main'; render(true); }
+function pop() { if (ui.stacks[ui.tab].length > 1) ui.stacks[ui.tab].pop(); render(true); }
 function openSheet(sheet) { sheet.fresh = true; ui.sheets.push(sheet); render(); }
 function closeSheet() { const s = ui.sheets.pop(); render(); s?.onClose?.(); }
 
 let toastTimer;
-function toast(text) {
+/// Kurzer Hinweis unten; mit undo zusätzlich ein Knopf „Rückgängig“ (bleibt dann länger stehen).
+function toast(text, undo = null) {
   document.querySelector('.toast')?.remove();
-  const el = document.createElement('div'); el.className = 'toast'; el.textContent = text;
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status');
+  const label = document.createElement('span'); label.textContent = text; el.appendChild(label);
+  if (undo) {
+    const b = document.createElement('button'); b.textContent = 'Rückgängig';
+    b.addEventListener('click', () => { el.remove(); undo(); });
+    el.classList.add('undo'); el.appendChild(b);
+  }
   document.body.appendChild(el);
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.remove(), undo ? 7000 : 2600);
 }
 
 // Aktionsblatt: actions = [{label, role:'destructive'|'cancel', fn}]
@@ -328,28 +334,25 @@ function viewPlans() {
   return topbar({ right: iconBtn('plus', 'new-plan', 'Neuer Plan') }) + `<h1 class="bigtitle">Trainingspläne</h1>` + body;
 }
 
+const GRIP = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 12h16M4 16h16"/></svg>';
 function viewPlan(v) {
   const p = plan(v.id);
   if (!p) { ui.stacks.plans = [{ v: 'plans' }]; return viewPlans(); }
   const items = sortedItems(p);
-  const edit = ui.editPlan;
-  const rows = items.map((it, i) => {
-    const e = ex(it.exerciseId);
-    const controls = edit ? `<span style="display:flex;gap:2px">
-        ${iconBtn('arrow-up', 'item-move', 'Nach oben', `data-id="${it.id}" data-d="-1" ${i === 0 ? 'disabled' : ''}`)}
-        ${iconBtn('arrow-down', 'item-move', 'Nach unten', `data-id="${it.id}" data-d="1" ${i === items.length - 1 ? 'disabled' : ''}`)}
-        <button class="tb" style="color:var(--red)" data-a="item-remove" data-id="${it.id}" aria-label="Entfernen">${icon('trash-2')}</button></span>` : `<span class="chev">${icon('chevron-right')}</span>`;
-    return `<div class="row thumbrow">${edit ? `<span style="display:flex;align-items:center;gap:12px;flex:1">` : `<button class="grow tap" style="display:flex;align-items:center;gap:12px;text-align:left" data-a="open-item" data-id="${it.id}">`}
-      ${thumb(e, 44)}<span class="grow"><span style="font-weight:500">${esc(e?.name || 'Übung')}</span><div class="sub num">${esc(itemSummary(it))}</div></span>
-      ${edit ? '</span>' : '</button>'}${controls}</div>`;
+  const rows = items.map((it) => {
+    const e = ex(it.exerciseId), name = esc(e?.name || 'Übung');
+    return `<div class="swipe" data-item="${it.id}"><button class="swdel" data-a="item-remove" data-id="${it.id}" aria-label="${name} aus dem Plan löschen">Löschen</button>
+      <div class="row thumbrow"><button class="grow tap" style="display:flex;align-items:center;gap:12px;text-align:left" data-a="open-item" data-id="${it.id}">
+      ${thumb(e, 44)}<span class="grow"><span style="font-weight:500">${name}</span><div class="sub num">${esc(itemSummary(it))}</div></span></button>
+      <button class="grip" aria-label="${name} verschieben, mit den Pfeiltasten oder durch Ziehen">${GRIP}</button></div></div>`;
   }).join('');
   return topbar({
     left: backBtn('Pläne'), title: esc(p.name),
-    right: (edit ? textBtn('Fertig', 'toggle-edit', true) : '') + iconBtn('plus', 'add-to-plan', 'Übung hinzufügen') + iconBtn('ellipsis', 'plan-menu', 'Plan-Optionen', `data-id="${p.id}" data-detail="1"`),
+    right: iconBtn('plus', 'add-to-plan', 'Übung hinzufügen') + iconBtn('ellipsis', 'plan-menu', 'Plan-Optionen', `data-id="${p.id}" data-detail="1"`),
   }) + `<div style="padding:12px 16px 22px;display:grid;gap:10px"><button class="btn" data-a="start" data-id="${p.id}" ${items.length ? '' : 'disabled'}>${icon('play')} Training starten</button>
       <button class="btn soft" data-a="backfill" data-id="${p.id}" ${items.length ? '' : 'disabled'}>${icon('history')} Training nachtragen</button></div>`
     + group('Übungen', (items.length ? '' : `<button class="row link" data-a="add-to-plan">${icon('circle-plus')} Übungen hinzufügen</button>`) + rows,
-      items.length ? 'Tippe auf eine Übung, um Gewicht, Sätze und Wiederholungen oder Minuten zu ändern.' : '');
+      items.length ? 'Antippen: Werte ändern. An den drei Strichen ziehen: verschieben. Nach links wischen: löschen.' : '');
 }
 
 function viewPlanItem(v) {
@@ -682,6 +685,117 @@ function bindSwipe(el) {
   el.addEventListener('touchend', end);
   el.addEventListener('touchcancel', end);
 }
+// ---------------------------------------------------------------- Plan: Übungen verschieben und löschen
+function setItems(p, items) { items.forEach((it, k) => { it.order = k; }); p.items = items; save(); }
+function moveItem(p, from, to) {
+  const items = sortedItems(p);
+  if (from === to || !items[from] || !items[to]) return false;
+  items.splice(to, 0, items.splice(from, 1)[0]);
+  setItems(p, items);
+  return true;
+}
+const SWIPE_W = 96;          // Breite von „Löschen“
+let openSwipe = null;        // Zeile, bei der „Löschen“ gerade zu sehen ist
+function closeSwipe() {
+  if (openSwipe) { openSwipe.classList.remove('open'); openSwipe.querySelector('.row').style.transform = ''; }
+  openSwipe = null;
+}
+// Tippen irgendwo anders schließt „Löschen“ wieder.
+document.addEventListener('pointerdown', (ev) => { if (openSwipe && !ev.target.closest('.swipe')) closeSwipe(); }, true);
+
+/// Zeilen eines Plans: nach links wischen zeigt „Löschen“, am Griff ziehen verschiebt.
+/// Senkrechtes Scrollen bleibt über touch-action (pan-y) beim Browser; nur der Griff scrollt nicht.
+function bindPlanRows(list, p) {
+  const rows = [...list.querySelectorAll('.swipe')];
+  let g = null, quietUntil = 0;
+  list.addEventListener('dragstart', (ev) => ev.preventDefault());
+  // Nach einer Geste kein Antippen auslösen.
+  list.addEventListener('click', (ev) => { if (ev.timeStamp < quietUntil) { quietUntil = 0; ev.preventDefault(); ev.stopPropagation(); } }, true);
+
+  const startDrag = (el, ev) => {
+    const box = rows.map((r) => ({ top: r.offsetTop, h: r.offsetHeight }));
+    const i = rows.indexOf(el);
+    g = { kind: 'drag', id: ev.pointerId, el, i, to: i, box, y: ev.clientY, startY: ev.clientY + window.scrollY, raf: 0 };
+    el.classList.add('dragging'); list.classList.add('sorting');
+    g.raf = requestAnimationFrame(autoScroll);
+  };
+  const place = () => {
+    const { box, i, el } = g, last = box[box.length - 1];
+    const dy = Math.max(box[0].top - box[i].top, Math.min(last.top + last.h - box[i].h - box[i].top, g.y + window.scrollY - g.startY));
+    const t = box[i].top + dy, b = t + box[i].h;
+    g.to = i;
+    el.style.transform = `translateY(${dy}px)`;
+    rows.forEach((r, j) => {
+      if (j === i) return;
+      const mid = box[j].top + box[j].h / 2;
+      const shift = j > i && b > mid ? -1 : j < i && t < mid ? 1 : 0;
+      g.to -= shift;
+      r.style.transform = shift ? `translateY(${shift * box[i].h}px)` : '';
+    });
+  };
+  // Am oberen oder unteren Rand scrollt die Liste mit.
+  const autoScroll = () => {
+    if (g?.kind !== 'drag') return;
+    if (!list.isConnected) { g = null; return; }
+    const hi = document.querySelector('.topbar').getBoundingClientRect().bottom + 30;
+    const lo = (document.querySelector('.runbars') || document.querySelector('.tabbar')).getBoundingClientRect().top - 30;
+    const d = g.y < hi ? g.y - hi : g.y > lo ? g.y - lo : 0;
+    if (d) { window.scrollBy(0, Math.max(-12, Math.min(12, d / 4))); place(); }
+    g.raf = requestAnimationFrame(autoScroll);
+  };
+
+  list.addEventListener('pointerdown', (ev) => {
+    quietUntil = 0;
+    if (g || !ev.isPrimary || ev.button || ev.target.closest('.swdel')) return;
+    const el = ev.target.closest('.swipe');
+    if (!el) return;
+    const wasOpen = openSwipe === el, closing = !!openSwipe;
+    if (closing && !wasOpen) closeSwipe();
+    if (ev.target.closest('.grip') && !closing) { ev.preventDefault(); el.setPointerCapture(ev.pointerId); startDrag(el, ev); return; }
+    g = { kind: 'swipe', id: ev.pointerId, el, row: el.querySelector('.row'), x: ev.clientX, y: ev.clientY, base: wasOpen ? -SWIPE_W : 0, dx: 0, on: false, closing };
+  });
+  list.addEventListener('pointermove', (ev) => {
+    if (!g || ev.pointerId !== g.id) return;
+    if (g.kind === 'drag') { g.y = ev.clientY; place(); return; }
+    const mx = ev.clientX - g.x, my = ev.clientY - g.y;
+    if (!g.on) {
+      if (Math.hypot(mx, my) < 8) return;
+      if (Math.abs(mx) <= Math.abs(my)) { if (g.closing) closeSwipe(); g = null; return; }
+      g.on = true; g.el.setPointerCapture(ev.pointerId); g.el.classList.add('moving');
+    }
+    const x = Math.min(0, g.base + mx);
+    g.dx = x < -SWIPE_W ? -SWIPE_W + (x + SWIPE_W) / 4 : x; // hinter „Löschen“ wird es zäh
+    g.row.style.transform = `translateX(${g.dx}px)`;
+  });
+  const finish = (ev, cancelled) => {
+    if (!g || ev.pointerId !== g.id) return;
+    const s = g; g = null;
+    if (s.kind === 'drag') {
+      cancelAnimationFrame(s.raf);
+      if (!list.isConnected) return;
+      if (cancelled || !moveItem(p, s.i, s.to)) {
+        rows.forEach((r) => { r.style.transform = ''; });
+        s.el.classList.remove('dragging'); list.classList.remove('sorting');
+      } else render();
+      return;
+    }
+    s.el.classList.remove('moving');
+    if (s.on || s.closing) quietUntil = ev.timeStamp + 400;
+    if (s.on && !cancelled && s.dx < -SWIPE_W / 2) {
+      openSwipe = s.el; s.el.classList.add('open'); s.row.style.transform = `translateX(${-SWIPE_W}px)`;
+    } else { openSwipe = s.el; closeSwipe(); }
+  };
+  list.addEventListener('pointerup', (ev) => finish(ev, false));
+  list.addEventListener('pointercancel', (ev) => finish(ev, true));
+  // Ohne Touch: Griff auswählen, Pfeiltasten verschieben.
+  list.addEventListener('keydown', (ev) => {
+    const d = { ArrowUp: -1, ArrowDown: 1 }[ev.key];
+    if (!d || !ev.target.closest('.grip')) return;
+    ev.preventDefault();
+    const i = rows.indexOf(ev.target.closest('.swipe'));
+    if (moveItem(p, i, i + d)) { render(); document.querySelectorAll('.swipe .grip')[i + d]?.focus(); }
+  });
+}
 function viewStats() {
   const fin = statSessions();
   const weekly = periodCounts('week', 12), monthly = periodCounts('month', 12);
@@ -945,6 +1059,9 @@ function render(resetScroll = false) {
   // Fortschritts-Diagramm: das neueste Training zuerst zeigen.
   document.querySelectorAll('[data-scroll-end]').forEach((el) => { el.scrollLeft = el.scrollWidth; });
   document.querySelectorAll('[data-swipe]').forEach(bindSwipe);
+  openSwipe = null;
+  const planRows = document.querySelector('.swipe')?.parentElement;
+  if (planRows) bindPlanRows(planRows, plan(v.id));
   startAnimations();
 }
 addEventListener('scroll', () => { scrollPos[ui.tab + ':' + ui.stacks[ui.tab].length] = window.scrollY; }, { passive: true });
@@ -1205,19 +1322,22 @@ const ACTIONS = {
   'plan-menu': (el) => {
     const p = plan(el.dataset.id);
     const acts = [{ label: 'Umbenennen', fn: () => renamePlan(p) }];
-    if (el.dataset.detail && p.items.length) acts.push({ label: ui.editPlan ? 'Bearbeiten beenden' : 'Reihenfolge ändern', fn: () => { ui.editPlan = !ui.editPlan; } });
     acts.push({ label: 'Plan löschen', role: 'destructive', fn: () => deletePlan(p, !!el.dataset.detail) }, { label: 'Abbrechen', role: 'cancel' });
     actionSheet(p.name, '', acts);
   },
-  'toggle-edit': () => { ui.editPlan = !ui.editPlan; render(); },
-  'item-move': (el) => {
-    const p = plan(top().id), items = sortedItems(p), i = items.findIndex((x) => x.id === el.dataset.id), j = i + Number(el.dataset.d);
-    if (j < 0 || j >= items.length) return;
-    [items[i], items[j]] = [items[j], items[i]];
-    items.forEach((it, k) => { it.order = k; });
-    save(); render();
+  'item-remove': (el) => {
+    const p = plan(top().id), items = sortedItems(p), i = items.findIndex((x) => x.id === el.dataset.id);
+    if (i < 0) return;
+    const [gone] = items.splice(i, 1);
+    setItems(p, items); render();
+    toast(`${ex(gone.exerciseId)?.name || 'Übung'} entfernt`, () => {
+      // Nur zurückholen, wenn es Plan und Übung noch gibt.
+      if (!S.plans.includes(p) || !ex(gone.exerciseId)) return;
+      const now = sortedItems(p);
+      now.splice(Math.min(i, now.length), 0, gone);
+      setItems(p, now); render();
+    });
   },
-  'item-remove': (el) => { const p = plan(top().id); p.items = p.items.filter((i) => i.id !== el.dataset.id); sortedItems(p).forEach((it, k) => { it.order = k; }); save(); render(); },
   'open-item': (el) => push({ v: 'planItem', planId: top().id, itemId: el.dataset.id }),
   'add-to-plan': () => { const p = plan(top().id); openSheet({ type: 'picker', title: 'Zum Plan hinzufügen', selection: new Set(), search: '', onAdd: (ids) => addToPlan(p, ids) }); },
   'item-step': (el) => {

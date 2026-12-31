@@ -280,3 +280,31 @@ textarea.field { resize: vertical; min-height: 64px; }
 .wswitch button.on { border-color: var(--accent); }
 .wswitch b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wswitch span { font-size: 13px; color: var(--sec); }
+
+/* Statistik: Säulen, Kalender, Fortschritt */
+.stat { padding: 6px 16px 14px; touch-action: pan-y pinch-zoom; }
+.tnav { display: flex; align-items: center; margin: 0 -10px 4px; text-align: center; }
+.tnav .grow { flex: 1; }
+.chart .val { fill: var(--ink); font-weight: 600; }
+.leg { display: flex; flex-wrap: wrap; gap: 5px 14px; font-size: 13px; margin-top: 10px; }
+.leg i, .dayw i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; flex: none; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal .wd { font-size: 12px; color: var(--sec); text-align: center; }
+.cd { height: 44px; border-radius: 7px; background: var(--fill); padding: 4px 5px 5px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; }
+.cd > .num { font-size: 10.5px; line-height: 1; color: var(--sec); }
+.cd:disabled { opacity: .5; }
+.cd.today > .num { color: var(--accent-ink); font-weight: 700; }
+.cd.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.cb { display: grid; gap: 2px; }
+.cb i { height: 5px; border-radius: 3px; }
+.cday { border-top: 0.5px solid var(--sep); margin-top: 14px; padding-top: 10px; }
+.cday .none { padding: 8px 0 2px; }
+.dayw { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; min-height: 44px; margin-top: 6px; }
+.dayw .grow { flex: 1; }
+.dayw b { font-weight: 600; }
+.dayw .chev { color: var(--sec); opacity: .6; }
+.dayw:active { opacity: .6; }
+.daychart { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.daychart .chart text { font-size: 12px; paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
+.daychart .chart .day { fill: var(--ink); font-size: 11.5px; }
+.daychart .first { stroke: var(--sec); stroke-dasharray: 3 4; opacity: .6; }

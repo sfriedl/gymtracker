@@ -86,6 +86,9 @@ function relative(t) {
   if (days < 365) return rtf.format(-Math.floor(days / 30), 'month');
   return rtf.format(-Math.floor(days / 365), 'year');
 }
+/// Nachgetragene Trainings haben keine Gesamtzeit (ältere haben noch eine geplante Dauer).
+const isBackfill = (s) => !!s.noDuration || s.plannedDuration > 0;
+const sessionDuration = (s) => (s.noDuration ? '' : durationString((s.endDate || s.startDate) - s.startDate));
 function durationString(ms) {
   const min = Math.floor(ms / 60000), h = Math.floor(min / 60), m = min % 60;
   return h > 0 ? `${h} Std., ${m} Min.` : `${m} Min.`;
@@ -495,7 +498,7 @@ function viewCoach() {
     const all = [...r.scores].reverse(), shown = ui.allScores ? all : all.slice(0, 8);
     lastPts = group('Letzte Trainings und Punkte', shown.map((p) => {
       const s = session(p.id);
-      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${durationString((s.endDate || s.startDate) - s.startDate)} · ${amountText(s, { doneOnly: true })}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
+      return `<button class="row" data-a="open-session" data-id="${p.id}"><span class="grow"><span style="font-weight:500">${esc(trainName(s))}</span><div class="sub">${dTime.format(p.date)}</div><div class="sub">${s.noDuration ? '' : sessionDuration(s) + ' · '}${amountText(s, { doneOnly: true })}${p.records.length ? ` · ${p.records.length} ${plural(p.records.length, 'Bestwert', 'Bestwerte')}` : ''}</div></span><b class="green num">+${p.total}</b><span class="chev">${icon('chevron-right')}</span></button>`;
     }).join('')
       + (all.length > 8 ? `<button class="row link" data-a="all-scores">${ui.allScores ? 'Weniger anzeigen' : `Alle ${all.length} Trainings anzeigen`}</button>` : '')
       + (r.aboveUsualWeekStarts.length ? lab('Wochen mit mehr Übungen als sonst', `${r.aboveUsualWeekStarts.length}× · +${r.weekBonusPoints}`) : ''));
@@ -651,7 +654,7 @@ function calendarSection(fin, order) {
     const list = on(d);
     cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(statName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(statName(s))}"></i>`).join('')}</span></button>`;
   }
-  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr · ${durationString(onlyCardio(s) ? cardioMinutes(s) * 60000 : (s.endDate || s.startDate) - s.startDate)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
+  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr${onlyCardio(s) ? ' · ' + durationString(cardioMinutes(s) * 60000) : s.noDuration ? '' : ' · ' + sessionDuration(s)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
   return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), !canMove('cal', 1), !canMove('cal', -1))}<div class="sw"><div class="cal">${cells}</div>${legend(names)}${detail}</div></div>`);
 }
 /// Blättern geht mindestens ein Jahr zurück, bei älteren Trainings bis zum ersten. Weiter als bis heute geht es nicht.
@@ -874,7 +877,7 @@ function viewSession(v) {
   const am = sessionAmounts(s);
   const volume = s.entries.reduce((a, e) => a + (e.isTimed ? 0 : e.sets.filter((x) => x.done).reduce((b, x) => b + x.reps * x.weight, 0)), 0);
   return topbar({ left: backBtn(ui.tab === 'coach' ? 'Coach' : 'Statistik'), title: esc(s.planName), right: textBtn('Bearbeiten', 'edit-session', false, `data-id="${s.id}"`) + iconBtn('trash-2', 'delete-session', 'Training löschen', `data-id="${s.id}"`) })
-    + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + lab('Dauer', durationString((s.endDate || Date.now()) - s.startDate)) + (am.setsTotal || !am.secTotal ? lab('Sätze', `${am.sets} / ${am.setsTotal}`) + lab('Volumen', kg(volume)) : '') + (am.secTotal ? lab('Cardio', durationText(am.sec, true)) : ''))
+    + `<div style="height:16px"></div>` + group('', lab('Datum', esc(dFull.format(s.startDate))) + (s.noDuration ? '' : lab('Dauer', sessionDuration(s))) + (am.setsTotal || !am.secTotal ? lab('Sätze', `${am.sets} / ${am.setsTotal}`) + lab('Volumen', kg(volume)) : '') + (am.secTotal ? lab('Cardio', durationText(am.sec, true)) : ''))
     + group('Übungen', sortedEntries(s).map((e) => `<div class="row thumbrow">${thumb(ex(e.exerciseId) || { category: '' }, 40)}<span class="grow">${esc(e.exerciseName)}<div class="sub">${e.isCardio ? (completedSets(e) ? esc(targetText(e)) : 'nicht gemacht') : `${completedSets(e)}/${e.sets.length} Sätze · bester ${esc(targetText(e))}`}</div>${completedSets(e) && !e.isCardio ? `<div class="sub num">${esc(e.sets.filter((x) => x.done).map((x) => shortSet(e, x)).join(' · '))}</div>` : ''}</span>${isComplete(e) ? `<span class="green">${icon('circle-check')}</span>` : ''}</div>`).join(''));
 }
 function viewWeights() {
@@ -941,7 +944,7 @@ function workoutSheet() {
     <div class="body">
       ${workoutSwitcher(s)}
       <section class="group"><div class="card" style="padding:14px 16px;display:grid;gap:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center">${s.plannedDuration > 0 ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num" data-amount>${amountText(s)}</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">${isBackfill(s) ? `<b style="font-size:17px">${icon('history')} Nachgetragen · ${dTime.format(s.startDate)}</b>` : `<b style="font-size:20px" class="num">${icon('timer')} <span data-elapsed="${s.startDate}">${clock(Date.now() - s.startDate)}</span></b>`}<span class="sec num" data-amount>${amountText(s)}</span></div>
         ${progressBar(done, Math.max(total, 1), total > 0 && done === total)}</div></section>
       ${entries}
       ${group('', `<button class="row link" data-a="add-to-session">${icon('plus')} Übung hinzufügen</button>`)}
@@ -1024,7 +1027,7 @@ function weightSheet(sh) {
 function localDT(t) { const d = new Date(t); return isoDay(t) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 function dateTimeSheet(sh, title, okLabel, okAction) {
   return sheetFrame(group('', `<label class="row"><span class="grow">Wann</span><input type="datetime-local" class="field" style="width:auto;text-align:right" data-f="dt-start" value="${sh.start}" max="${localDT(Date.now())}"></label>
-    <div class="row"><span class="grow">Dauer</span>${stepper({ value: sh.minutes, label: 'Dauer', a: 'dt-step', data: '', min: 5, max: 240, unit: 'min' })}</div>`,
+    ${sh.minutes == null ? '' : `<div class="row"><span class="grow">Dauer</span>${stepper({ value: sh.minutes, label: 'Dauer', a: 'dt-step', data: '', min: 5, max: 240, unit: 'min' })}</div>`}`,
     sh.type === 'backfill' ? 'Danach hakst du wie gewohnt alles ab und speicherst das Training. Es zählt für den gewählten Tag.' : ''),
   { left: textBtn('Abbrechen', 'close'), title, right: textBtn(okLabel, okAction, true), half: true });
 }
@@ -1081,7 +1084,7 @@ function render(resetScroll = false) {
   let html = `<main class="screen">${VIEWS[v.v](v)}</main>`;
   if (showRun) {
     html += `<div class="runbars">${running.map((r) => `<button class="runbar" data-a="open-workout" data-id="${r.id}" aria-label="Laufendes Training ${esc(r.planName)} öffnen"><span class="dot">${icon('dumbbell')}</span><span class="grow"><b style="font-size:15px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${running.length > 1 ? '' : 'Training läuft · '}${esc(r.planName)}</b>
-      <span class="small sec num">${r.plannedDuration > 0 ? 'Nachgetragen · ' + dDM.format(r.startDate) : `<span data-elapsed="${r.startDate}">${clock(Date.now() - r.startDate)}</span>`} · ${amountText(r, { sep: '/' })}</span></span><span class="sec">${icon('chevron-up')}</span></button>`).join('')}</div>`;
+      <span class="small sec num">${isBackfill(r) ? 'Nachgetragen · ' + dDM.format(r.startDate) : `<span data-elapsed="${r.startDate}">${clock(Date.now() - r.startDate)}</span>`} · ${amountText(r, { sep: '/' })}</span></span><span class="sec">${icon('chevron-up')}</span></button>`).join('')}</div>`;
   }
   html += `<nav class="tabbar">${TABS.map(([id, label, ic]) => `<button class="${ui.tab === id ? 'on' : ''}" data-a="tab" data-v="${id}" aria-current="${ui.tab === id}">${icon(ic)}${label}</button>`).join('')}</nav>`;
   if (ui.workoutOpen && active) html += workoutSheet();
@@ -1227,7 +1230,7 @@ function makeSets(n, base, unilateral) {
 function openWorkout(id) { ui.workoutId = id; ui.workoutOpen = true; ui.workoutFresh = true; }
 function startWorkout(p, backfill = null, again = false) {
   // Mehrere Trainings dürfen gleichzeitig laufen. Nur beim selben Plan kurz nachfragen (versehentliches Tippen).
-  const same = !backfill && !again && activeSessions().find((s) => s.planId === p.id && !(s.plannedDuration > 0));
+  const same = !backfill && !again && activeSessions().find((s) => s.planId === p.id && !isBackfill(s));
   if (same) {
     actionSheet(`„${p.name}“ läuft schon`, '', [
       { label: 'Zum laufenden Training', fn: () => openWorkout(same.id) },
@@ -1235,7 +1238,7 @@ function startWorkout(p, backfill = null, again = false) {
       { label: 'Abbrechen', role: 'cancel' }]);
     return;
   }
-  const s = { id: store.uid(), planName: p.name, planId: p.id, startDate: backfill?.start ?? Date.now(), endDate: null, isFinished: false, plannedDuration: backfill?.duration ?? 0, entries: [] };
+  const s = { id: store.uid(), planName: p.name, planId: p.id, startDate: backfill?.start ?? Date.now(), endDate: null, isFinished: false, plannedDuration: 0, ...(backfill ? { noDuration: true } : {}), entries: [] };
   sortedItems(p).forEach((it, i) => {
     const e = ex(it.exerciseId) || {};
     const base = { reps: it.reps, weight: it.weight, duration: it.duration };
@@ -1251,7 +1254,7 @@ function finishWorkout() {
   const s = activeSession();
   const p = s.planId ? plan(s.planId) : null;
   const finish = (updatePlan) => {
-    s.endDate = s.plannedDuration > 0 ? s.startDate + s.plannedDuration * 1000 : Date.now(); s.isFinished = true;
+    s.endDate = s.noDuration ? s.startDate : s.plannedDuration > 0 ? s.startDate + s.plannedDuration * 1000 : Date.now(); s.isFinished = true;
     if (updatePlan && p) {
       for (const en of s.entries) {
         if (completedSets(en) === 0 || !en.exerciseId) continue;
@@ -1400,22 +1403,22 @@ const ACTIONS = {
     save(); render();
   },
   start: (el) => startWorkout(plan(el.dataset.id)),
-  backfill: (el) => openSheet({ type: 'backfill', planId: el.dataset.id, start: localDT(Date.now() - 3600000), minutes: 45 }),
+  backfill: (el) => openSheet({ type: 'backfill', planId: el.dataset.id, start: localDT(Date.now() - 3600000) }),
   'dt-step': (el) => { const sh = topSheet(); sh.minutes = Math.min(240, Math.max(5, sh.minutes + 5 * Number(el.dataset.d))); render(); },
   'backfill-go': () => {
     const sh = ui.sheets.pop();
     const start = Math.min(new Date(sh.start).getTime() || Date.now(), Date.now());
-    startWorkout(plan(sh.planId), { start, duration: sh.minutes * 60 });
+    startWorkout(plan(sh.planId), { start });
     render();
   },
   'edit-session': (el) => {
     const x = session(el.dataset.id);
-    openSheet({ type: 'session-edit', id: x.id, start: localDT(x.startDate), minutes: Math.max(5, Math.round(((x.endDate || x.startDate) - x.startDate) / 300000) * 5) });
+    openSheet({ type: 'session-edit', id: x.id, start: localDT(x.startDate), minutes: x.noDuration ? null : Math.max(5, Math.round(((x.endDate || x.startDate) - x.startDate) / 300000) * 5) });
   },
   'session-save': () => {
     const sh = topSheet(), x = session(sh.id);
     const start = new Date(sh.start).getTime();
-    if (start) { x.startDate = Math.min(start, Date.now()); x.endDate = x.startDate + sh.minutes * 60000; save(); }
+    if (start) { x.startDate = Math.min(start, Date.now()); x.endDate = x.startDate + (sh.minutes ?? 0) * 60000; save(); }
     closeSheet();
   },
   'open-workout': (el) => { openWorkout(el.dataset.id); render(); },

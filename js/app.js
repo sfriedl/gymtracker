@@ -579,7 +579,7 @@ function weekColumns(fin, order) {
     w.n.forEach((n, k) => { for (let q = 0; q < n; q++, y++) s += `<rect x="${x}" y="${Y(y + 1) + 1}" width="${cw}" height="${Y(y) - Y(y + 1) - 2}" rx="3" fill="${trainColor(names[k])}"/>`; });
     return s + (y ? `<text class="val" x="${x + cw / 2}" y="${Y(y) - 4}" text-anchor="middle">${y}</text>` : '') + `<text x="${x + cw / 2}" y="${H - 5}" text-anchor="middle">${w.label}</text>`;
   }).join(''));
-  return group('Trainings pro Woche', `<div class="stat" data-swipe="week">${statNav('week', dMonthYear.format(start), start <= firstMonth(fin), off === 0)}${chart}${legend(names)}</div>`);
+  return group('Trainings pro Woche', `<div class="stat" data-swipe="week">${statNav('week', dMonthYear.format(start), !canMove('week', 1), !canMove('week', -1))}<div class="sw">${chart}${legend(names)}</div></div>`);
 }
 /// Drei Monate, pro Monat eine Säule je Training.
 function monthColumns(fin, order) {
@@ -596,7 +596,7 @@ function monthColumns(fin, order) {
       + n.map((c, k) => (c ? `<rect x="${x + k * cw + 0.5}" y="${Y(c)}" width="${cw - 1}" height="${Y(0) - Y(c)}" rx="2" fill="${trainColor(names[k])}"/><text class="val" x="${x + (k + 0.5) * cw}" y="${Y(c) - 4}" text-anchor="middle">${c}</text>` : '')).join('')
       + `<text x="${L + (i + 0.5) * bw}" y="${H - 5}" text-anchor="middle">${dMonthShort.format(months[i])}: ${sum(n)} gesamt</text>`;
   }).join(''));
-  return group('Trainings pro Monat', `<div class="stat" data-swipe="month">${statNav('month', title, start <= firstMonth(fin), off === 0)}${chart}${legend(names)}</div>`);
+  return group('Trainings pro Monat', `<div class="stat" data-swipe="month">${statNav('month', title, !canMove('month', 1), !canMove('month', -1))}<div class="sw">${chart}${legend(names)}</div></div>`);
 }
 /// Monatskalender: schmaler Balken in der Farbe des Trainings, darunter die Trainings des angetippten Tages.
 function calendarSection(fin, order) {
@@ -610,17 +610,49 @@ function calendarSection(fin, order) {
     cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(statName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(statName(s))}"></i>`).join('')}</span></button>`;
   }
   const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr · ${durationString(onlyCardio(s) ? cardioMinutes(s) * 60000 : (s.endDate || s.startDate) - s.startDate)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
-  return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), start <= firstMonth(fin), off === 0)}<div class="cal">${cells}</div>${legend(names)}${detail}</div>`);
+  return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), !canMove('cal', 1), !canMove('cal', -1))}<div class="sw"><div class="cal">${cells}</div>${legend(names)}${detail}</div></div>`);
 }
-const firstMonth = (fin) => startOfMonth(fin.length ? fin[fin.length - 1].startDate : Date.now());
-/// Zurück (+1) oder weiter (−1) blättern, höchstens bis zum ersten Training.
+/// Blättern geht mindestens ein Jahr zurück, bei älteren Trainings bis zum ersten. Weiter als bis heute geht es nicht.
+function canMove(kind, d) {
+  const off = ui.statOff[kind];
+  if (d < 0) return off > 0;
+  const fin = statSessions(), oldest = Math.min(startOfMonth(Date.now(), -11), fin.length ? startOfMonth(fin[fin.length - 1].startDate) : Infinity);
+  return startOfMonth(Date.now(), kind === 'month' ? -off * 3 - 2 : -off) > oldest;
+}
+/// Zurück (+1) oder weiter (−1) blättern; der neue Zeitraum rutscht von der Seite herein.
 function statMove(kind, d) {
-  const fin = statSessions(), off = ui.statOff[kind];
-  const shown = startOfMonth(Date.now(), kind === 'month' ? -off * 3 - 2 : -off);
-  if (d > 0 ? shown <= firstMonth(fin) : off === 0) return;
-  ui.statOff[kind] = off + d;
+  if (!canMove(kind, d)) return;
+  ui.statOff[kind] += d;
   if (kind === 'cal') ui.calDay = null;
   render();
+  document.querySelector(`[data-swipe="${kind}"] .sw`)?.classList.add(d > 0 ? 'from-left' : 'from-right');
+}
+/// Seitlich wischen: Die Ansicht folgt dem Finger. Senkrechtes Scrollen bleibt unberührt.
+function bindSwipe(el) {
+  const kind = el.dataset.swipe, sw = el.querySelector('.sw');
+  let from = null, dx = 0, dir = null;
+  const reset = () => { sw.style.transition = 'transform .2s'; sw.style.transform = ''; from = null; };
+  const end = () => {
+    if (!from) return;
+    const d = dx > 0 ? 1 : -1, go = dir === 'x' && Math.abs(dx) > 40 && canMove(kind, d);
+    if (go) { from = null; statMove(kind, d); } else reset();
+  };
+  el.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) { if (from) reset(); return; }
+    from = { x: ev.touches[0].clientX, y: ev.touches[0].clientY }; dx = 0; dir = null; sw.style.transition = 'none';
+  }, { passive: true });
+  // Nicht passiv: Sobald klar ist, dass seitlich gewischt wird, darf das iPhone nicht zusätzlich scrollen.
+  el.addEventListener('touchmove', (ev) => {
+    if (!from) return;
+    const mx = ev.touches[0].clientX - from.x, my = ev.touches[0].clientY - from.y;
+    if (!dir && Math.hypot(mx, my) > 6) dir = Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
+    if (dir !== 'x') return;
+    if (ev.cancelable) ev.preventDefault();
+    dx = mx;
+    sw.style.transform = `translateX(${canMove(kind, dx > 0 ? 1 : -1) ? dx : dx / 5}px)`;
+  }, { passive: false });
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', end);
 }
 function viewStats() {
   const fin = statSessions();
@@ -882,6 +914,7 @@ function render(resetScroll = false) {
   }
   // Fortschritts-Diagramm: das neueste Training zuerst zeigen.
   document.querySelectorAll('[data-scroll-end]').forEach((el) => { el.scrollLeft = el.scrollWidth; });
+  document.querySelectorAll('[data-swipe]').forEach(bindSwipe);
   startAnimations();
 }
 addEventListener('scroll', () => { scrollPos[ui.tab + ':' + ui.stacks[ui.tab].length] = window.scrollY; }, { passive: true });
@@ -1362,18 +1395,6 @@ app.addEventListener('keydown', (ev) => {
 
 // Training durch Herunterwischen am Kopf minimieren
 let swipeY = null;
-// Statistik: seitlich wischen blättert zum nächsten oder vorigen Zeitraum.
-let statSwipe = null;
-app.addEventListener('touchstart', (ev) => {
-  const el = ev.target.closest('[data-swipe]');
-  statSwipe = el && ev.touches.length === 1 ? { kind: el.dataset.swipe, x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
-}, { passive: true });
-app.addEventListener('touchend', (ev) => {
-  if (!statSwipe) return;
-  const { kind, x, y } = statSwipe, dx = ev.changedTouches[0].clientX - x, dy = ev.changedTouches[0].clientY - y;
-  statSwipe = null;
-  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) statMove(kind, dx > 0 ? 1 : -1);
-}, { passive: true });
 app.addEventListener('touchstart', (ev) => { if (ev.target.closest('[data-sheet="workout"] .topbar')) swipeY = ev.touches[0].clientY; }, { passive: true });
 app.addEventListener('touchend', (ev) => {
   if (swipeY != null && ev.changedTouches[0].clientY - swipeY > 70) { ui.workoutOpen = false; render(); }

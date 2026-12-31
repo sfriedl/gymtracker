@@ -313,3 +313,8 @@ textarea.field { resize: vertical; min-height: 64px; }
 .daychart .first { stroke: var(--sec); stroke-dasharray: 3 4; opacity: .6; }
 .statnote { margin-top: -14px; }
 .statnote .gf { padding-top: 0; }
+.sw.from-left { animation: from-left .22s ease-out; }
+.sw.from-right { animation: from-right .22s ease-out; }
+@keyframes from-left { from { transform: translateX(-60%); opacity: .2; } }
+@keyframes from-right { from { transform: translateX(60%); opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .sw { animation: none !important; } }

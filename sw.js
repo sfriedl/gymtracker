@@ -1,6 +1,6 @@
 // Service Worker: speichert die App beim ersten Öffnen, danach läuft sie komplett offline.
 // Bei jeder neuen Version VERSION erhöhen, dann holt sich die App die neuen Dateien.
-const VERSION = 'gymtracker-v7';
+const VERSION = 'gymtracker-v9';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/coach.js', 'js/figure.js', 'js/icons.js', 'js/store.js',

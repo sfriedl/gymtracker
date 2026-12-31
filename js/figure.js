@@ -48,6 +48,26 @@ export function progressAt(anim, ms) {
   return ((ms / 1000) % d) / d;
 }
 
+/// Nahaufnahme eines Fußes von der Seite.
+function drawFoot(ctx, J, side, style) {
+  const [shin, ankle, heel, arch, ball, toe] = ['shin', 'ankle', 'heel', 'arch', 'ball', 'toe'].map(J);
+  const stroke = (color, width, path) => {
+    ctx.beginPath(); path(); ctx.strokeStyle = color; ctx.lineWidth = width * side; ctx.stroke();
+  };
+  // Unterschenkel, Ferse und Fußrücken
+  stroke(style.front, 0.13, () => { ctx.moveTo(...shin); ctx.lineTo(...ankle); });
+  stroke(style.front, 0.12, () => { ctx.moveTo(...ankle); ctx.lineTo(...heel); });
+  stroke(style.front, 0.1, () => { ctx.moveTo(...ankle); ctx.quadraticCurveTo(arch[0], arch[1] - 0.05 * side, ...ball); });
+  // Fußsohle mit Gewölbe
+  stroke(style.front, 0.07, () => { ctx.moveTo(heel[0], heel[1] + 0.025 * side); ctx.quadraticCurveTo(arch[0], arch[1], ball[0], ball[1] + 0.015 * side); });
+  // Fußkörper ausfüllen
+  ctx.beginPath(); ctx.moveTo(...ankle); ctx.quadraticCurveTo(arch[0], arch[1] - 0.05 * side, ...ball);
+  ctx.quadraticCurveTo(arch[0], arch[1], heel[0], heel[1] + 0.025 * side); ctx.closePath(); ctx.fillStyle = style.front; ctx.fill();
+  // Zehen: die kleinen liegen hinter dem großen Zeh
+  stroke(style.back, 0.06, () => { const o = J('toesOther'); ctx.moveTo(...ball); ctx.lineTo(...o); });
+  stroke(style.front, 0.07, () => { ctx.moveTo(...ball); ctx.lineTo(...toe); });
+}
+
 export function drawFigure(ctx, anim, pose, style, w, h) {
   const full = Math.min(w, h);
   const ox = (w - full) / 2, oy = (h - full) / 2;
@@ -101,6 +121,8 @@ export function drawFigure(ctx, anim, pose, style, w, h) {
     }
   }
 
+  if (pose.shin) drawFoot(ctx, J, side, style);
+  else {
   chain(['shoulderBack', 'elbowBack', 'handBack'], LIMB, style.back);
   chain(['hipBack', 'kneeBack', 'footBack', 'toeBack'], LIMB, style.back);
   if (pose.spine) { // runder Rücken
@@ -113,6 +135,7 @@ export function drawFigure(ctx, anim, pose, style, w, h) {
   chain(['hipFront', 'kneeFront', 'footFront', 'toeFront'], LIMB, style.front);
   chain(['shoulderFront', 'elbowFront', 'handFront'], LIMB, style.front);
   disc(J('head'), 0.06, style.front);
+  }
 
   for (const g of anim.gear) {
     if (g.k === 'plate') { const c = M(g.m); disc(c, g.m.r, style.gear); disc(c, g.m.r * 0.25, style.front); }

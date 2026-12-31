@@ -1,4 +1,4 @@
-// GymTracker als WebApp – gleiche Funktionen wie die iPhone-App, alle Daten bleiben auf dem Gerät.
+// Muskelkater (früher GymTracker) als WebApp – gleiche Funktionen wie die iPhone-App, alle Daten bleiben auf dem Gerät.
 import { icon } from './icons.js';
 import { paint, progressAt, thumbnailURL } from './figure.js';
 import * as store from './store.js';
@@ -1358,10 +1358,10 @@ function downscale(file, maxSide = 800) {
 async function exportBackup() {
   await store.flush();
   const json = JSON.stringify(store.backupPayload(S));
-  const name = `gymtracker-sicherung-${isoDay(Date.now())}.json`;
+  const name = `muskelkater-sicherung-${isoDay(Date.now())}.json`;
   const file = new File([json], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'GymTracker-Sicherung' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Muskelkater-Sicherung' }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file); a.download = name;
@@ -1663,7 +1663,7 @@ async function boot() {
   render(true);
 }
 boot().catch((e) => {
-  app.innerHTML = `<div class="empty">${icon('circle-x')}<b>GymTracker konnte nicht starten</b><div>${esc(e.message)}</div></div>`;
+  app.innerHTML = `<div class="empty">${icon('circle-x')}<b>Muskelkater konnte nicht starten</b><div>${esc(e.message)}</div></div>`;
   console.error(e);
 });
 

@@ -1,6 +1,7 @@
-# GymTracker – WebApp
+# Muskelkater – WebApp
 
-Die WebApp-Version von GymTracker: Trainingspläne, 50 Übungen mit Animation und Tipps, Coach mit Punkten und Level, Statistik und Körpergewicht.
+Die WebApp Muskelkater (früher GymTracker): Trainingspläne, 50 Übungen mit Animation und Tipps, Coach mit Punkten und Level, Statistik und Körpergewicht.
+Adresse, Datenbankname und das Feld `app` in Sicherungen heißen absichtlich weiter `gymtracker`, sonst wären gespeicherte Daten weg.
 Sie läuft im Browser, lässt sich auf dem iPhone zum Home-Bildschirm hinzufügen und funktioniert danach **offline**.
 Alle Daten bleiben **nur auf dem Gerät** (IndexedDB) – kein Konto, kein Server.
 

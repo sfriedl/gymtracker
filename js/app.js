@@ -530,14 +530,21 @@ function trainColor(name) {
   }
   return map[name];
 }
-/// Welche Trainings in der Statistik zählen: kein „Freies Training“ und mindestens 5 gemachte Übungen, außer bei Cardio.
-const MIN_EXERCISES = 5;
+/// Welche Trainings in der Statistik zählen: mindestens 5 gemachte Übungen, Cardio ab 30 Minuten, kein „Freies Training“.
+/// Ein freies Training nur aus Cardio-Übungen erscheint als „Cardio“.
+const MIN_EXERCISES = 5, MIN_CARDIO_MINUTES = 30;
+const doneEntries = (s) => s.entries.filter((e) => completedSets(e) > 0);
+const onlyCardio = (s) => { const done = doneEntries(s); return done.length > 0 && done.every((e) => ex(e.exerciseId)?.category === 'Cardio'); };
+const isFree = (s) => colorKey(trainName(s)) === 'freies training';
+const statName = (s) => (isFree(s) && onlyCardio(s) ? 'Cardio' : trainName(s));
+/// Eingetragene Minuten der erledigten Sätze; ohne Zeitangabe die Dauer des Trainings.
+function cardioMinutes(s) {
+  const sec = doneEntries(s).filter((e) => e.isTimed).reduce((a, e) => a + e.sets.filter((x) => x.done).reduce((b, x) => b + x.duration, 0), 0);
+  return sec > 0 ? sec / 60 : ((s.endDate || s.startDate) - s.startDate) / 60000;
+}
 function countsInStats(s) {
-  const name = colorKey(trainName(s));
-  if (name === 'freies training') return false;
-  const done = s.entries.filter((e) => completedSets(e) > 0);
-  const cardio = name.includes('cardio') || (done.length > 0 && done.every((e) => ex(e.exerciseId)?.category === 'Cardio'));
-  return cardio ? done.length > 0 : done.length >= MIN_EXERCISES;
+  if (onlyCardio(s) || colorKey(trainName(s)).includes('cardio')) return doneEntries(s).length > 0 && cardioMinutes(s) >= MIN_CARDIO_MINUTES;
+  return !isFree(s) && doneEntries(s).length >= MIN_EXERCISES;
 }
 const statSessions = () => finishedSessions().filter(countsInStats).sort((a, b) => b.startDate - a.startDate);
 const statNav = (kind, title, isFirst, isLast) => {
@@ -553,12 +560,12 @@ function columnFrame(max, step, label, draw) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${s}${draw({ W, H, L, T, Y })}</svg>`;
 }
 const axis = (n) => { const step = n <= 6 ? 1 : n <= 12 ? 2 : n <= 30 ? 5 : 10; return [Math.max(4, Math.ceil(n / step) * step), step]; };
-const tally = (list, names) => names.map((n) => list.filter((s) => trainName(s) === n).length);
+const tally = (list, names) => names.map((n) => list.filter((s) => statName(s) === n).length);
 
 /// Ein Monat, eine Säule pro Woche, ein Kasten pro Training.
 function weekColumns(fin, order) {
   const off = ui.statOff.week, start = startOfMonth(Date.now(), -off), end = startOfMonth(start, 1);
-  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inMonth.some((s) => trainName(s) === n));
+  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inMonth.some((s) => statName(s) === n));
   const weeks = [];
   for (let w = startOfWeek(start); w < end; w = coach.addWeeks(w, 1)) {
     const a = Math.max(w, start), b = Math.min(coach.addWeeks(w, 1), end), from = new Date(a).getDate(), to = new Date(addDays(b, -1)).getDate();
@@ -577,7 +584,7 @@ function weekColumns(fin, order) {
 /// Drei Monate, pro Monat eine Säule je Training.
 function monthColumns(fin, order) {
   const off = ui.statOff.month, months = [2, 1, 0].map((i) => startOfMonth(Date.now(), -off * 3 - i)), start = months[0], end = startOfMonth(months[2], 1);
-  const inRange = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inRange.some((s) => trainName(s) === n));
+  const inRange = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inRange.some((s) => statName(s) === n));
   const data = months.map((m) => tally(inRange.filter((s) => s.startDate >= m && s.startDate < startOfMonth(m, 1)), names));
   const sum = (n) => n.reduce((a, b) => a + b, 0), [max, step] = axis(Math.max(0, ...data.flat()));
   const sameYear = new Date(start).getFullYear() === new Date(months[2]).getFullYear();
@@ -594,15 +601,15 @@ function monthColumns(fin, order) {
 /// Monatskalender: schmaler Balken in der Farbe des Trainings, darunter die Trainings des angetippten Tages.
 function calendarSection(fin, order) {
   const off = ui.statOff.cal, start = startOfMonth(Date.now(), -off), end = startOfMonth(start, 1), today = startOfDay(Date.now());
-  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end).reverse(), names = order.filter((n) => inMonth.some((s) => trainName(s) === n));
+  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end).reverse(), names = order.filter((n) => inMonth.some((s) => statName(s) === n));
   const on = (d) => inMonth.filter((s) => startOfDay(s.startDate) === d);
   const sel = ui.calDay ?? (inMonth.length ? startOfDay(inMonth[inMonth.length - 1].startDate) : null);
   let cells = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => `<span class="wd">${d}</span>`).join('') + '<span></span>'.repeat(coach.daysBetween(startOfWeek(start), start));
   for (let d = start; d < end; d = addDays(d, 1)) {
     const list = on(d);
-    cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(trainName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(trainName(s))}"></i>`).join('')}</span></button>`;
+    cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(statName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(statName(s))}"></i>`).join('')}</span></button>`;
   }
-  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(trainName(s))}"></i><span class="grow"><b>${esc(trainName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr · ${durationString((s.endDate || s.startDate) - s.startDate)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
+  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr · ${durationString(onlyCardio(s) ? cardioMinutes(s) * 60000 : (s.endDate || s.startDate) - s.startDate)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
   return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), start <= firstMonth(fin), off === 0)}<div class="cal">${cells}</div>${legend(names)}${detail}</div>`);
 }
 const firstMonth = (fin) => startOfMonth(fin.length ? fin[fin.length - 1].startDate : Date.now());
@@ -622,7 +629,7 @@ function viewStats() {
   const wkStart = startOfWeek(Date.now()), mStart = monthly[monthly.length - 1].start;
   // Reihenfolge in allen Diagrammen: erst die Trainings mit fester Farbe, dann die übrigen Pläne, dann ältere Namen.
   const rank = (n) => { const i = Object.keys(FIXED_COLORS).indexOf(colorKey(n)); return i < 0 ? 99 : i; };
-  const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(trainName).reverse()])].filter((n) => fin.some((s) => trainName(s) === n)).sort((a, b) => rank(a) - rank(b));
+  const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(statName).reverse()])].filter((n) => fin.some((s) => statName(s) === n)).sort((a, b) => rank(a) - rank(b));
   order.forEach(trainColor); // Farben in dieser Reihenfolge vergeben
   const trained = [...S.exercises].sort(byName).filter((e) => finishedEntries(S, e.id).length);
   return topbar({}) + `<h1 class="bigtitle">Statistik</h1>`
@@ -633,7 +640,7 @@ function viewStats() {
       <div class="tile"><div class="k">${icon('trophy')} Gesamt</div><div class="v num green">${fin.length}</div></div></div>`
     + bodyWeightSection()
     + calendarSection(fin, order) + weekColumns(fin, order) + monthColumns(fin, order)
-    + `<div class="group statnote"><div class="gf">Gezählt werden Trainings mit mindestens ${MIN_EXERCISES} gemachten Übungen und alle Cardio-Trainings, ohne „Freies Training“. Alle Trainings findest du im Coach.</div></div>`
+    + `<div class="group statnote"><div class="gf">Gezählt werden Trainings mit mindestens ${MIN_EXERCISES} gemachten Übungen und Cardio ab ${MIN_CARDIO_MINUTES} Minuten, ohne „Freies Training“. Alle Trainings findest du im Coach.</div></div>`
     + group('Fortschritt pro Übung', trained.length ? trained.map((e) => {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;

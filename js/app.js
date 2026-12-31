@@ -154,7 +154,7 @@ const ui = {
   search: '',
   editPlan: false,
   detailTab: 'guide', metric: 'main', weightRange: '3M',
-  statOff: { week: 0, month: 0, cal: 0 }, calDay: null, allScores: false, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
+  statOff: { week: 0, month: 0, cal: 0 }, statOnly: { week: null, month: null }, calDay: null, allScores: false, // Statistik: wie viele Schritte zurück; angetippter Kalendertag
 };
 const top = () => ui.stacks[ui.tab][ui.stacks[ui.tab].length - 1];
 function push(view) { ui.stacks[ui.tab].push(view); ui.editPlan = false; ui.detailTab = 'guide'; ui.metric = 'main'; render(true); }
@@ -475,7 +475,7 @@ function viewCoach() {
 
 // ---------------------------------------------------------------- Reiter: Statistik
 function periodCounts(kind, n) {
-  const fin = finishedSessions(), out = [];
+  const fin = statSessions(), out = [];
   for (let o = n - 1; o >= 0; o--) {
     let start, end;
     if (kind === 'week') { start = coach.addWeeks(startOfWeek(Date.now()), -o); end = coach.addWeeks(start, 1); }
@@ -514,22 +514,49 @@ const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); r
 const startOfMonth = (t, n = 0) => { const d = new Date(startOfDay(t)); d.setDate(1); d.setMonth(d.getMonth() + n); return d.getTime(); };
 /// Name des Trainings für die Statistik: der heutige Name des Plans, sonst der damals gespeicherte.
 const trainName = (s) => (plan(s.planId) || S.plans.find((p) => p.name === s.planName))?.name || s.planName;
-const TRAIN_COLORS = ['#f08c00', '#2f6fde', '#0b9e8e', '#8e4ec6', '#e5487a', '#8a6a4a', '#6b9a1f', '#38a3d1', '#c8372d', '#6f7785'];
-/// Jedes Training behält seine Farbe: Sie wird beim ersten Mal vergeben und mit den Daten gespeichert.
+/// Feste Farben, von Sabrina so gewünscht; in dieser Reihenfolge stehen die Trainings auch in den Diagrammen.
+const FIXED_COLORS = { 'training 1': '#f08c00', 'training 2': '#2f6fde', 'physio hüfte': '#0b9e8e', 'physio fuß': '#8e4ec6', cardio: '#e5487a' };
+const FREE_COLORS = ['#8a6a4a', '#6b9a1f', '#38a3d1', '#c8372d', '#6f7785'];
+const colorKey = (name) => name.trim().toLocaleLowerCase('de').normalize('NFC');
+/// Alle anderen Trainings bekommen beim ersten Mal eine freie Farbe, die mit den Daten gespeichert wird.
 function trainColor(name) {
+  const fixed = FIXED_COLORS[colorKey(name)];
+  if (fixed) return fixed;
   const map = (S.trainColors ||= {});
-  if (!Object.hasOwn(map, name)) {
-    const used = Object.values(map), count = (c) => used.filter((u) => u === c).length;
-    map[name] = TRAIN_COLORS.reduce((a, c) => (count(c) < count(a) ? c : a));
+  if (!Object.hasOwn(map, name) || !FREE_COLORS.includes(map[name])) {
+    const used = Object.entries(map).filter(([n]) => n !== name && !FIXED_COLORS[colorKey(n)]).map(([, c]) => c), count = (c) => used.filter((u) => u === c).length;
+    map[name] = FREE_COLORS.reduce((a, c) => (count(c) < count(a) ? c : a));
     save();
   }
   return map[name];
 }
+/// Welche Trainings in der Statistik zählen: mindestens 5 gemachte Übungen, Cardio ab 30 Minuten, kein „Freies Training“.
+/// Ein freies Training nur aus Cardio-Übungen erscheint als „Cardio“.
+const MIN_EXERCISES = 5, MIN_CARDIO_MINUTES = 30;
+const doneEntries = (s) => s.entries.filter((e) => completedSets(e) > 0);
+const onlyCardio = (s) => { const done = doneEntries(s); return done.length > 0 && done.every((e) => ex(e.exerciseId)?.category === 'Cardio'); };
+const isFree = (s) => colorKey(trainName(s)) === 'freies training';
+const statName = (s) => (isFree(s) && onlyCardio(s) ? 'Cardio' : trainName(s));
+/// Eingetragene Minuten der erledigten Sätze; ohne Zeitangabe die Dauer des Trainings.
+function cardioMinutes(s) {
+  const sec = doneEntries(s).filter((e) => e.isTimed).reduce((a, e) => a + e.sets.filter((x) => x.done).reduce((b, x) => b + x.duration, 0), 0);
+  return sec > 0 ? sec / 60 : ((s.endDate || s.startDate) - s.startDate) / 60000;
+}
+function countsInStats(s) {
+  if (onlyCardio(s) || colorKey(trainName(s)).includes('cardio')) return doneEntries(s).length > 0 && cardioMinutes(s) >= MIN_CARDIO_MINUTES;
+  return !isFree(s) && doneEntries(s).length >= MIN_EXERCISES;
+}
+const statSessions = () => finishedSessions().filter(countsInStats).sort((a, b) => b.startDate - a.startDate);
 const statNav = (kind, title, isFirst, isLast) => {
   const b = (d, ic, label, off) => `<button class="tb" data-a="stat-nav" data-k="${kind}" data-d="${d}" aria-label="${label}" ${off ? 'disabled' : ''}>${icon(ic)}</button>`;
   return `<div class="tnav">${b(1, 'chevron-left', 'Zurück blättern', isFirst)}<b class="grow" aria-live="polite">${title}</b>${b(-1, 'chevron-right', 'Weiter blättern', isLast)}</div>`;
 };
 const legend = (names) => (names.length ? `<div class="leg">${names.map((n) => `<span><i style="background:${trainColor(n)}"></i>${esc(n)}</span>`).join('')}</div>` : '');
+/// Legende zum Antippen: zeigt im Diagramm nur dieses Training, nochmal antippen zeigt wieder alle.
+function filterLegend(kind, names) {
+  const only = ui.statOnly[kind], list = only && !names.includes(only) ? [...names, only] : names;
+  return list.length ? `<div class="leg pick${only ? ' has' : ''}">${list.map((n) => `<button data-a="stat-only" data-k="${kind}" data-n="${esc(n)}" aria-pressed="${n === only}" class="${n === only ? 'on' : ''}"><i style="background:${trainColor(n)}"></i>${esc(n)}</button>`).join('')}</div>` : '';
+}
 /// Achse und Rahmen für die Säulendiagramme.
 function columnFrame(max, step, label, draw) {
   const W = 326, H = 170, L = 22, B = 22, T = 18, Y = (v) => T + (1 - v / max) * (H - T - B);
@@ -538,12 +565,13 @@ function columnFrame(max, step, label, draw) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${s}${draw({ W, H, L, T, Y })}</svg>`;
 }
 const axis = (n) => { const step = n <= 6 ? 1 : n <= 12 ? 2 : n <= 30 ? 5 : 10; return [Math.max(4, Math.ceil(n / step) * step), step]; };
-const tally = (list, names) => names.map((n) => list.filter((s) => trainName(s) === n).length);
+const tally = (list, names) => names.map((n) => list.filter((s) => statName(s) === n).length);
 
 /// Ein Monat, eine Säule pro Woche, ein Kasten pro Training.
 function weekColumns(fin, order) {
   const off = ui.statOff.week, start = startOfMonth(Date.now(), -off), end = startOfMonth(start, 1);
-  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inMonth.some((s) => trainName(s) === n));
+  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end), all = order.filter((n) => inMonth.some((s) => statName(s) === n));
+  const only = ui.statOnly.week, names = only ? [only] : all;
   const weeks = [];
   for (let w = startOfWeek(start); w < end; w = coach.addWeeks(w, 1)) {
     const a = Math.max(w, start), b = Math.min(coach.addWeeks(w, 1), end), from = new Date(a).getDate(), to = new Date(addDays(b, -1)).getDate();
@@ -557,56 +585,91 @@ function weekColumns(fin, order) {
     w.n.forEach((n, k) => { for (let q = 0; q < n; q++, y++) s += `<rect x="${x}" y="${Y(y + 1) + 1}" width="${cw}" height="${Y(y) - Y(y + 1) - 2}" rx="3" fill="${trainColor(names[k])}"/>`; });
     return s + (y ? `<text class="val" x="${x + cw / 2}" y="${Y(y) - 4}" text-anchor="middle">${y}</text>` : '') + `<text x="${x + cw / 2}" y="${H - 5}" text-anchor="middle">${w.label}</text>`;
   }).join(''));
-  return group('Trainings pro Woche', `<div class="stat" data-swipe="week">${statNav('week', dMonthYear.format(start), start <= firstMonth(fin), off === 0)}${chart}${legend(names)}</div>`);
+  return group('Trainings pro Woche', `<div class="stat" data-swipe="week">${statNav('week', dMonthYear.format(start), !canMove('week', 1), !canMove('week', -1))}<div class="sw">${chart}${filterLegend('week', all)}</div></div>`);
 }
 /// Drei Monate, pro Monat eine Säule je Training.
 function monthColumns(fin, order) {
   const off = ui.statOff.month, months = [2, 1, 0].map((i) => startOfMonth(Date.now(), -off * 3 - i)), start = months[0], end = startOfMonth(months[2], 1);
-  const inRange = fin.filter((s) => s.startDate >= start && s.startDate < end), names = order.filter((n) => inRange.some((s) => trainName(s) === n));
+  const inRange = fin.filter((s) => s.startDate >= start && s.startDate < end), all = order.filter((n) => inRange.some((s) => statName(s) === n));
+  const only = ui.statOnly.month, names = only ? [only] : all;
   const data = months.map((m) => tally(inRange.filter((s) => s.startDate >= m && s.startDate < startOfMonth(m, 1)), names));
   const sum = (n) => n.reduce((a, b) => a + b, 0), [max, step] = axis(Math.max(0, ...data.flat()));
   const sameYear = new Date(start).getFullYear() === new Date(months[2]).getFullYear();
   const title = sameYear ? `${dMonthLong.format(start)} – ${dMonthYear.format(months[2])}` : `${dMonthShort.format(start)} ${new Date(start).getFullYear()} – ${dMonthShort.format(months[2])} ${new Date(months[2]).getFullYear()}`;
   const text = 'Trainings pro Monat: ' + months.map((m, i) => `${dMonthYear.format(m)} ${sum(data[i])}` + (sum(data[i]) ? ` (${names.map((n, k) => `${n} ${data[i][k]}`).join(', ')})` : '')).join('; ');
   const chart = columnFrame(max, step, text, ({ W, H, L, T, Y }) => data.map((n, i) => {
-    const bw = (W - L) / 3, cw = Math.min(17, (bw - 10) / Math.max(1, names.length)), x = L + i * bw + (bw - cw * names.length) / 2;
+    const bw = (W - L) / 3, cw = Math.min(only ? 30 : 17, (bw - 10) / Math.max(1, names.length)), x = L + i * bw + (bw - cw * names.length) / 2;
     return (i ? `<line class="grid" x1="${L + i * bw}" x2="${L + i * bw}" y1="${T}" y2="${Y(0)}"/>` : '')
       + n.map((c, k) => (c ? `<rect x="${x + k * cw + 0.5}" y="${Y(c)}" width="${cw - 1}" height="${Y(0) - Y(c)}" rx="2" fill="${trainColor(names[k])}"/><text class="val" x="${x + (k + 0.5) * cw}" y="${Y(c) - 4}" text-anchor="middle">${c}</text>` : '')).join('')
       + `<text x="${L + (i + 0.5) * bw}" y="${H - 5}" text-anchor="middle">${dMonthShort.format(months[i])}: ${sum(n)} gesamt</text>`;
   }).join(''));
-  return group('Trainings pro Monat', `<div class="stat" data-swipe="month">${statNav('month', title, start <= firstMonth(fin), off === 0)}${chart}${legend(names)}</div>`);
+  return group('Trainings pro Monat', `<div class="stat" data-swipe="month">${statNav('month', title, !canMove('month', 1), !canMove('month', -1))}<div class="sw">${chart}${filterLegend('month', all)}</div></div>`);
 }
 /// Monatskalender: schmaler Balken in der Farbe des Trainings, darunter die Trainings des angetippten Tages.
 function calendarSection(fin, order) {
   const off = ui.statOff.cal, start = startOfMonth(Date.now(), -off), end = startOfMonth(start, 1), today = startOfDay(Date.now());
-  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end).reverse(), names = order.filter((n) => inMonth.some((s) => trainName(s) === n));
+  const inMonth = fin.filter((s) => s.startDate >= start && s.startDate < end).reverse(), names = order.filter((n) => inMonth.some((s) => statName(s) === n));
   const on = (d) => inMonth.filter((s) => startOfDay(s.startDate) === d);
   const sel = ui.calDay ?? (inMonth.length ? startOfDay(inMonth[inMonth.length - 1].startDate) : null);
   let cells = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => `<span class="wd">${d}</span>`).join('') + '<span></span>'.repeat(coach.daysBetween(startOfWeek(start), start));
   for (let d = start; d < end; d = addDays(d, 1)) {
     const list = on(d);
-    cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(trainName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(trainName(s))}"></i>`).join('')}</span></button>`;
+    cells += `<button class="cd${d === sel ? ' sel' : ''}${d === today ? ' today' : ''}" data-a="cal-day" data-d="${d}" ${d > today ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(dDayLong.format(d) + ': ' + (list.map(statName).join(', ') || 'kein Training'))}"><span class="num">${new Date(d).getDate()}</span><span class="cb">${list.slice(0, 3).map((s) => `<i style="background:${trainColor(statName(s))}"></i>`).join('')}</span></button>`;
   }
-  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(trainName(s))}"></i><span class="grow"><b>${esc(trainName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr · ${durationString((s.endDate || s.startDate) - s.startDate)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
-  return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), start <= firstMonth(fin), off === 0)}<div class="cal">${cells}</div>${legend(names)}${detail}</div>`);
+  const detail = sel == null ? '' : `<div class="cday"><div class="small sec">${dDayLong.format(sel)}</div>${on(sel).map((s) => `<button class="dayw" data-a="open-session" data-id="${s.id}"><i style="background:${trainColor(statName(s))}"></i><span class="grow"><b>${esc(statName(s))}</b><div class="small sec">${dHM.format(s.startDate)} Uhr · ${durationString(onlyCardio(s) ? cardioMinutes(s) * 60000 : (s.endDate || s.startDate) - s.startDate)}</div></span><span class="chev">${icon('chevron-right')}</span></button>`).join('') || '<div class="sec none">Kein Training</div>'}</div>`;
+  return group('Kalender', `<div class="stat" data-swipe="cal">${statNav('cal', dMonthYear.format(start), !canMove('cal', 1), !canMove('cal', -1))}<div class="sw"><div class="cal">${cells}</div>${legend(names)}${detail}</div></div>`);
 }
-const firstMonth = (fin) => startOfMonth(fin.length ? fin[fin.length - 1].startDate : Date.now());
-/// Zurück (+1) oder weiter (−1) blättern, höchstens bis zum ersten Training.
+/// Blättern geht mindestens ein Jahr zurück, bei älteren Trainings bis zum ersten. Weiter als bis heute geht es nicht.
+function canMove(kind, d) {
+  const off = ui.statOff[kind];
+  if (d < 0) return off > 0;
+  const fin = statSessions(), oldest = Math.min(startOfMonth(Date.now(), -11), fin.length ? startOfMonth(fin[fin.length - 1].startDate) : Infinity);
+  return startOfMonth(Date.now(), kind === 'month' ? -off * 3 - 2 : -off) > oldest;
+}
+/// Zurück (+1) oder weiter (−1) blättern; der neue Zeitraum rutscht von der Seite herein.
 function statMove(kind, d) {
-  const fin = finishedSessions().sort((a, b) => b.startDate - a.startDate), off = ui.statOff[kind];
-  const shown = startOfMonth(Date.now(), kind === 'month' ? -off * 3 - 2 : -off);
-  if (d > 0 ? shown <= firstMonth(fin) : off === 0) return;
-  ui.statOff[kind] = off + d;
+  if (!canMove(kind, d)) return;
+  ui.statOff[kind] += d;
   if (kind === 'cal') ui.calDay = null;
   render();
+  document.querySelector(`[data-swipe="${kind}"] .sw`)?.classList.add(d > 0 ? 'from-left' : 'from-right');
+}
+/// Seitlich wischen: Die Ansicht folgt dem Finger. Senkrechtes Scrollen bleibt unberührt.
+function bindSwipe(el) {
+  const kind = el.dataset.swipe, sw = el.querySelector('.sw');
+  let from = null, dx = 0, dir = null;
+  const reset = () => { sw.style.transition = 'transform .2s'; sw.style.transform = ''; from = null; };
+  const end = () => {
+    if (!from) return;
+    const d = dx > 0 ? 1 : -1, go = dir === 'x' && Math.abs(dx) > 40 && canMove(kind, d);
+    if (go) { from = null; statMove(kind, d); } else reset();
+  };
+  el.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) { if (from) reset(); return; }
+    from = { x: ev.touches[0].clientX, y: ev.touches[0].clientY }; dx = 0; dir = null; sw.style.transition = 'none';
+  }, { passive: true });
+  // Nicht passiv: Sobald klar ist, dass seitlich gewischt wird, darf das iPhone nicht zusätzlich scrollen.
+  el.addEventListener('touchmove', (ev) => {
+    if (!from) return;
+    const mx = ev.touches[0].clientX - from.x, my = ev.touches[0].clientY - from.y;
+    if (!dir && Math.hypot(mx, my) > 6) dir = Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
+    if (dir !== 'x') return;
+    if (ev.cancelable) ev.preventDefault();
+    dx = mx;
+    sw.style.transform = `translateX(${canMove(kind, dx > 0 ? 1 : -1) ? dx : dx / 5}px)`;
+  }, { passive: false });
+  el.addEventListener('touchend', end);
+  el.addEventListener('touchcancel', end);
 }
 function viewStats() {
-  const fin = finishedSessions().sort((a, b) => b.startDate - a.startDate);
+  const fin = statSessions();
   const weekly = periodCounts('week', 12), monthly = periodCounts('month', 12);
   const avg = weekly.reduce((a, d) => a + d.count, 0) / weekly.length;
   const wkStart = startOfWeek(Date.now()), mStart = monthly[monthly.length - 1].start;
-  // Feste Reihenfolge der Trainings (und damit der Farben) in allen Diagrammen: erst die Pläne, dann ältere Namen.
-  const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(trainName).reverse()])].filter((n) => fin.some((s) => trainName(s) === n));
+  // Reihenfolge in allen Diagrammen: erst die Trainings mit fester Farbe, dann die übrigen Pläne, dann ältere Namen.
+  const rank = (n) => { const i = Object.keys(FIXED_COLORS).indexOf(colorKey(n)); return i < 0 ? 99 : i; };
+  const order = [...new Set([...S.plans.map((p) => p.name), ...fin.map(statName).reverse()])].filter((n) => fin.some((s) => statName(s) === n)).sort((a, b) => rank(a) - rank(b));
+  for (const k of ['week', 'month']) if (!order.includes(ui.statOnly[k])) ui.statOnly[k] = null;
   order.forEach(trainColor); // Farben in dieser Reihenfolge vergeben
   const trained = [...S.exercises].sort(byName).filter((e) => finishedEntries(S, e.id).length);
   return topbar({}) + `<h1 class="bigtitle">Statistik</h1>`
@@ -617,6 +680,7 @@ function viewStats() {
       <div class="tile"><div class="k">${icon('trophy')} Gesamt</div><div class="v num green">${fin.length}</div></div></div>`
     + bodyWeightSection()
     + calendarSection(fin, order) + weekColumns(fin, order) + monthColumns(fin, order)
+    + `<div class="group statnote"><div class="gf">Gezählt werden Trainings mit mindestens ${MIN_EXERCISES} gemachten Übungen und Cardio ab ${MIN_CARDIO_MINUTES} Minuten, ohne „Freies Training“. Alle Trainings findest du im Coach.</div></div>`
     + group('Fortschritt pro Übung', trained.length ? trained.map((e) => {
       const fe = finishedEntries(S, e.id), last = fe[fe.length - 1];
       return `<button class="row thumbrow" data-a="open-exercise" data-id="${e.id}">${thumb(e, 40)}<span class="grow">${esc(e.name)}<div class="sub">Zuletzt ${esc(targetText(last))}</div></span>${sparkline(fe.slice(-10).map(coach.progressValue))}<span class="chev">${icon('chevron-right')}</span></button>`;
@@ -858,6 +922,7 @@ function render(resetScroll = false) {
   }
   // Fortschritts-Diagramm: das neueste Training zuerst zeigen.
   document.querySelectorAll('[data-scroll-end]').forEach((el) => { el.scrollLeft = el.scrollWidth; });
+  document.querySelectorAll('[data-swipe]').forEach(bindSwipe);
   startAnimations();
 }
 addEventListener('scroll', () => { scrollPos[ui.tab + ':' + ui.stacks[ui.tab].length] = window.scrollY; }, { passive: true });
@@ -1234,6 +1299,7 @@ const ACTIONS = {
   'weight-range': (el) => { ui.weightRange = el.dataset.v; render(); },
   'all-scores': () => { ui.allScores = !ui.allScores; render(); },
   'stat-nav': (el) => statMove(el.dataset.k, Number(el.dataset.d)),
+  'stat-only': (el) => { const { k, n } = el.dataset; ui.statOnly[k] = ui.statOnly[k] === n ? null : n; render(); },
   'cal-day': (el) => { ui.calDay = Number(el.dataset.d); render(); },
   'open-weights': () => push({ v: 'weights' }),
   'add-weight': () => { const last = [...S.bodyWeights].sort((a, b) => b.date - a.date)[0]; openSheet({ type: 'weight', date: isoDay(Date.now()), weight: last?.weight ?? 70 }); },
@@ -1338,18 +1404,6 @@ app.addEventListener('keydown', (ev) => {
 
 // Training durch Herunterwischen am Kopf minimieren
 let swipeY = null;
-// Statistik: seitlich wischen blättert zum nächsten oder vorigen Zeitraum.
-let statSwipe = null;
-app.addEventListener('touchstart', (ev) => {
-  const el = ev.target.closest('[data-swipe]');
-  statSwipe = el && ev.touches.length === 1 ? { kind: el.dataset.swipe, x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
-}, { passive: true });
-app.addEventListener('touchend', (ev) => {
-  if (!statSwipe) return;
-  const { kind, x, y } = statSwipe, dx = ev.changedTouches[0].clientX - x, dy = ev.changedTouches[0].clientY - y;
-  statSwipe = null;
-  if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) statMove(kind, dx > 0 ? 1 : -1);
-}, { passive: true });
 app.addEventListener('touchstart', (ev) => { if (ev.target.closest('[data-sheet="workout"] .topbar')) swipeY = ev.touches[0].clientY; }, { passive: true });
 app.addEventListener('touchend', (ev) => {
   if (swipeY != null && ev.changedTouches[0].clientY - swipeY > 70) { ui.workoutOpen = false; render(); }
